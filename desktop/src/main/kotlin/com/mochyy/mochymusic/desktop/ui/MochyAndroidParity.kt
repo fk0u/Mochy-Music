@@ -113,21 +113,33 @@ fun MochyHomeTopGlow(
         if (animLeft.alpha > 0f) {
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(animLeft.copy(alpha = 0.44f), Color.Transparent),
-                    center = Offset(w * 0.12f, 0f),
-                    radius = w * 0.58f,
+                    0.0f to animLeft.copy(alpha = 0.36f),
+                    0.55f to animLeft.copy(alpha = 0.14f),
+                    1.0f to Color.Transparent,
+                    center = Offset(w * 0.14f, 0f),
+                    radius = h * 0.98f,
                 ),
             )
         }
         if (animRight.alpha > 0f) {
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(animRight.copy(alpha = 0.36f), Color.Transparent),
-                    center = Offset(w * 0.88f, 0f),
-                    radius = w * 0.58f,
+                    0.0f to animRight.copy(alpha = 0.28f),
+                    0.55f to animRight.copy(alpha = 0.10f),
+                    1.0f to Color.Transparent,
+                    center = Offset(w * 0.86f, 0f),
+                    radius = h * 0.98f,
                 ),
             )
         }
+        // Smooth vertical bottom fade guarantee so there is never a hard horizontal seam
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.65f to Color.Transparent,
+                1.0f to DesktopColors.Background,
+            ),
+        )
     }
 }
 

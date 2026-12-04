@@ -56,6 +56,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -344,84 +345,59 @@ fun main() {
                         } else {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    // Left Mochy Brand Sidebar (4 clean pages)
+                                    // Left Mochy Brand Sidebar (clean, refined)
                                     Column(
                                         modifier = Modifier
-                                            .width(220.dp)
+                                            .width(216.dp)
                                             .fillMaxHeight()
-                                            .background(DesktopColors.Sidebar.copy(alpha = 0.86f))
-                                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                                            .background(DesktopColors.Sidebar.copy(alpha = 0.92f))
+                                            .padding(horizontal = 16.dp, vertical = 22.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp),
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(DesktopColors.CardRaised)
-                                                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                MochyMark(size = 20.dp, tint = Color.White)
-                                            }
-                                            Text("mochy", style = DesktopText.Brand)
-                                            Text(
-                                                when {
-                                                    isMacOs() -> "MAC"
-                                                    isWindows() -> "WIN"
-                                                    else -> "DESK"
-                                                },
-                                                style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.8f)),
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.12f))
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                            )
+                                            MochyMark(size = 26.dp, tint = Color.White)
+                                            Text("mochy", style = DesktopText.Brand.copy(fontSize = 22.sp))
                                         }
-                                        Spacer(Modifier.height(16.dp))
+                                        Spacer(Modifier.height(18.dp))
                                         DesktopTab.entries.forEach { tab ->
                                             val selected = detailStack.isEmpty() && activeTab == tab
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(CircleShape)
-                                                    .background(if (selected) Color.White else Color.Transparent)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
                                                     .border(
                                                         1.dp,
-                                                        if (selected) Color.White else Color.Transparent,
-                                                        CircleShape,
+                                                        if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                                                        RoundedCornerShape(12.dp),
                                                     )
                                                     .clickable {
                                                         detailStack.clear()
                                                         activeTab = tab
                                                     }
-                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    .padding(horizontal = 14.dp, vertical = 11.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Icon(
                                                     tab.icon,
                                                     contentDescription = tab.label,
-                                                    tint = if (selected) Color.Black else DesktopColors.TextSecondary,
-                                                    modifier = Modifier.size(18.dp),
+                                                    tint = if (selected) Color.White else DesktopColors.TextMuted,
+                                                    modifier = Modifier.size(19.dp),
                                                 )
-                                                Spacer(Modifier.width(10.dp))
+                                                Spacer(Modifier.width(12.dp))
                                                 Text(
                                                     tab.label,
-                                                    style = DesktopText.Item.copy(color = if (selected) Color.Black else DesktopColors.TextSecondary),
+                                                    style = DesktopText.Item.copy(color = if (selected) Color.White else DesktopColors.TextSecondary),
                                                 )
                                             }
                                         }
-                                        Spacer(Modifier.weight(1f))
-                                        Text(
-                                            "Mochy Music · GPL-3.0",
-                                            style = DesktopText.Ledger,
-                                            modifier = Modifier.padding(horizontal = 8.dp),
-                                        )
                                     }
+                                    // Subtle vertical hairline divider
+                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.06f)))
 
                                     // Main content with smooth Mochy motion transitions
                                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {

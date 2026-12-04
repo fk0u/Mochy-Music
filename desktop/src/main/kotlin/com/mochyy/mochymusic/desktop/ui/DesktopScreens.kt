@@ -57,6 +57,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
 import com.mochyy.mochymusic.desktop.data.DesktopAudioQuality
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsAlignment
@@ -90,13 +92,16 @@ sealed interface DesktopDetailTarget {
 @Composable
 private fun MochySectionHeader(title: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = DesktopText.Section)
+        Text(
+            title,
+            style = DesktopText.Title.copy(fontSize = 21.sp, letterSpacing = (-0.04).em),
+        )
         Spacer(Modifier.width(4.dp))
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = DesktopColors.TextMuted,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -160,41 +165,15 @@ fun DesktopHomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1:1 Mochy Android HomeTopGlow hanging from top edge
-        MochyHomeTopGlow(coverUrls = topGlowCovers, height = 260.dp)
+        // 1:1 Mochy Android HomeTopGlow hanging from top edge (seamless fade, zero hard seam)
+        MochyHomeTopGlow(coverUrls = topGlowCovers, height = 340.dp)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(28.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            // Mood / category filter chips from YouTube Music
-            val chips = homePage?.chips.orEmpty()
-            if (chips.isNotEmpty()) {
-                item(key = "chips") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item(key = "chip_all") {
-                            MochyPillButton(
-                                text = "All",
-                                bright = selectedChip == null,
-                                onClick = { if (selectedChip != null) load(null, null) },
-                            )
-                        }
-                        items(chips, key = { it.title }) { chip ->
-                            val active = selectedChip == chip.title
-                            MochyPillButton(
-                                text = chip.title,
-                                bright = active,
-                                onClick = {
-                                    if (active) load(null, null) else load(chip.endpoint?.params, chip.title)
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (heroTracks.isNotEmpty() && selectedChip == null) {
+            if (heroTracks.isNotEmpty()) {
                 item(key = "hero") {
                     MochyHeroCarousel(
                         tracks = heroTracks,
@@ -205,31 +184,10 @@ fun DesktopHomeScreen(
                 }
             }
 
-            if (mlSmartMix.isNotEmpty() && selectedChip == null) {
+            if (mlSmartMix.isNotEmpty()) {
                 item(key = "ml_smart_mix") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                MochySectionHeader("Mochy AI · Smart Mix")
-                                Text(
-                                    "Annoy Vector Search · Spectral CNN · GNN/Transformer · BaRT (${mlMode.label})",
-                                    style = DesktopText.Ledger,
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ExplorationMode.entries.forEach { m ->
-                                    MochyPillButton(
-                                        text = m.label,
-                                        bright = m == mlMode,
-                                        onClick = { onSelectMlMode(m) },
-                                    )
-                                }
-                            }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        MochySectionHeader("For You")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             items(mlSmartMix, key = { "ml_${it.track.id}" }) { rec ->
                                 val firstArtist = rec.track.resolvedArtists().firstOrNull()
@@ -237,7 +195,6 @@ fun DesktopHomeScreen(
                                     title = rec.track.title,
                                     subtitle = rec.track.artist,
                                     thumbnailUrl = rec.track.thumbnailUrl,
-                                    badge = rec.badge,
                                     onSubtitleClick = firstArtist?.let { a -> { onOpenArtist(a) } },
                                     onClick = { onPlayTrack(rec.track) },
                                 )
@@ -247,7 +204,7 @@ fun DesktopHomeScreen(
                 }
             }
 
-        if (recentTracks.isNotEmpty() && selectedChip == null) {
+            if (recentTracks.isNotEmpty()) {
             item(key = "recent") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MochySectionHeader("Recently Played")

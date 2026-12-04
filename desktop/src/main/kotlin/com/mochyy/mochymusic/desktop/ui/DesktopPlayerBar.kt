@@ -334,15 +334,13 @@ fun DesktopPlayerBar(
                 tint = DesktopColors.TextSecondary,
                 modifier = Modifier.size(17.dp),
             )
-            Slider(
-                value = playback.volume,
-                onValueChange = onVolumeChange,
-                modifier = Modifier.width(96.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                ),
+            Spacer(Modifier.width(8.dp))
+            MochySeekBar(
+                progress = playback.volume,
+                onSeekFraction = onVolumeChange,
+                modifier = Modifier.width(88.dp),
+                baseHeight = 4.dp,
+                expandedHeight = 7.dp,
             )
         }
     }
