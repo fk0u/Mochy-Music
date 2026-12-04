@@ -18,6 +18,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "mochy"
 include(":app")
+include(":desktop")
 include(":providers:canvas")
 include(":providers:innertube")
 include(":providers:kugou")

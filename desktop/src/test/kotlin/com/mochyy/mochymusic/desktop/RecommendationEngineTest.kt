@@ -1,0 +1,85 @@
+package com.mochyy.mochymusic.desktop
+
+import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
+import com.mochyy.mochymusic.desktop.data.DesktopTrack
+import com.mochyy.mochymusic.desktop.ml.AudioSpectralCnn
+import com.mochyy.mochymusic.desktop.ml.BartContextualBandit
+import com.mochyy.mochymusic.desktop.ml.ExplorationMode
+import com.mochyy.mochymusic.desktop.ml.MatrixFactorizationModel
+import com.mochyy.mochymusic.desktop.ml.MochyRecommendationEngine
+import com.mochyy.mochymusic.desktop.ml.MusicKnowledgeGnn
+import com.mochyy.mochymusic.desktop.ml.SessionTransformer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecommendationEngineTest {
+
+    @Test
+    fun stage1_matrixFactorizationAndAnnoyRetrievesPreferredTrackFirst() {
+        val mf = MatrixFactorizationModel()
+        repeat(6) { mf.observeInteraction("liked_1", "Artist A", implicitRating = 1.0f) }
+        mf.registerCandidate("other_1", "Artist B")
+        mf.registerCandidate("other_2", "Artist C")
+
+        val neighbors = mf.nearestNeighbors(topK = 3)
+        assertTrue("Annoy forest should return neighbors", neighbors.isNotEmpty())
+        assertEquals("liked_1", neighbors.first().first)
+    }
+
+    @Test
+    fun stage2_audioSpectralCnnExtractsNormalizedEmbeddingAndSonicTag() {
+        val cnn = AudioSpectralCnn()
+        // Heavy bass spectrogram frames
+        val bassFrames = List(16) {
+            FloatArray(16) { bin -> if (bin <= 3) 0.9f else 0.12f }
+        }
+        val profile = cnn.runConvForward(bassFrames)
+        assertEquals(AudioSpectralCnn.EMBED_DIM, profile.embedding.size)
+        assertEquals("Deep Bass", profile.sonicTag)
+        assertTrue(profile.bassRatio > 0.44f)
+    }
+
+    @Test
+    fun stage3_gnnAndSessionTransformerEncodeCoListeningSequence() {
+        val gnn = MusicKnowledgeGnn()
+        val t1 = DesktopTrack("t1", "Song 1", "Tenxi", null, artists = listOf(DesktopArtistRef("Tenxi", "UC1")))
+        val t2 = DesktopTrack("t2", "Song 2", "Tenxi", null, artists = listOf(DesktopArtistRef("Tenxi", "UC1")))
+        val t3 = DesktopTrack("t3", "Song 3", "Other", null, artists = listOf(DesktopArtistRef("Other", "UC2")))
+        gnn.ingestTrack(t1)
+        gnn.ingestTrack(t2)
+        gnn.ingestTrack(t3)
+        gnn.ingestSequentialTransition("t1", "t2")
+
+        val transformer = SessionTransformer()
+        val ctx = transformer.encodeSession(listOf(gnn.trackEmbedding("t1"), gnn.trackEmbedding("t2")))
+        assertEquals(32, ctx.size)
+        assertTrue(ctx.any { it != 0f })
+    }
+
+    @Test
+    fun stage4_bartContextualBanditBalancesExploitAndExplore() {
+        val bandit = BartContextualBandit()
+        val strongFeat = floatArrayOf(0.95f, 0.85f, 0.90f, 0.20f)
+        val novelFeat = floatArrayOf(0.55f, 0.60f, 0.55f, 1.00f)
+
+        repeat(4) { bandit.updateReward("fav", strongFeat, reward = 1.0f) }
+
+        val focusFav = bandit.scoreCandidate("fav", strongFeat, ExplorationMode.EXPLOIT)
+        val discoveryNovel = bandit.scoreCandidate("fresh_new", novelFeat, ExplorationMode.EXPLORE)
+        assertTrue("Discovery mode should boost explore bonus for unseen track", discoveryNovel.exploreBonus > focusFav.exploreBonus)
+    }
+
+    @Test
+    fun fullPipelineRanksCandidatesCleanly() {
+        val engine = MochyRecommendationEngine()
+        val tracks = (1..8).map { i ->
+            DesktopTrack("id_$i", "Track $i", "Artist $i", null, 200)
+        }
+        engine.onTrackPlayed(tracks[0])
+        engine.onPositiveFeedback(tracks[0], 1.0f)
+        val ranked = engine.rankCandidates(tracks, playCounts = mapOf("id_1" to 5), limit = 6)
+        assertEquals(6, ranked.size)
+        assertTrue(ranked.all { it.matchPercent in 62..99 && it.badge.isNotBlank() })
+    }
+}
