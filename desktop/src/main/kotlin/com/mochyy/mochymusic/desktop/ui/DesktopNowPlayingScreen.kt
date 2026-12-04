@@ -52,23 +52,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsAlignment
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsProvider
@@ -113,15 +123,36 @@ fun DesktopNowPlayingScreen(
         bgArtwork = if (url.isNullOrBlank()) null else DesktopImageCache.load(url)
     }
 
-    val syncedPos = playback.positionMs + playback.lyricsOffsetMs
+    // 60fps interpolated playback clock for silky-smooth word-by-word karaoke & lyric motion
+    var smoothPosMs by remember(track.id) { mutableLongStateOf(playback.positionMs) }
+    LaunchedEffect(playback.positionMs, playback.isPlaying, playback.isBuffering, playback.playbackRate) {
+        smoothPosMs = playback.positionMs
+        if (!playback.isPlaying || playback.isBuffering) return@LaunchedEffect
+        val anchorPos = playback.positionMs
+        val anchorWall = System.currentTimeMillis()
+        while (true) {
+            withFrameMillis {
+                val elapsed = ((System.currentTimeMillis() - anchorWall) * playback.playbackRate).toLong()
+                val next = (anchorPos + elapsed).coerceAtMost(playback.durationMs.coerceAtLeast(anchorPos))
+                smoothPosMs = next
+            }
+        }
+    }
+
+    val syncedPos = smoothPosMs + playback.lyricsOffsetMs
     val activeLyricIndex = remember(playback.lyrics, syncedPos) {
         if (playback.lyrics.isEmpty() || playback.lyrics.first().timeMs < 0L) -1
-        else playback.lyrics.indexOfLast { it.timeMs <= syncedPos + 250L }
+        else playback.lyrics.indexOfLast { it.timeMs <= syncedPos + 160L }
     }
     val lyricsListState = rememberLazyListState()
     LaunchedEffect(activeLyricIndex) {
         if (activeLyricIndex >= 0) {
-            runCatching { lyricsListState.animateScrollToItem((activeLyricIndex - 3).coerceAtLeast(0)) }
+            runCatching {
+                lyricsListState.animateScrollToItem(
+                    index = activeLyricIndex,
+                    scrollOffset = -150,
+                )
+            }
         }
     }
 
@@ -425,11 +456,31 @@ fun DesktopNowPlayingScreen(
                         when {
                             playback.lyricsLoading -> Text("Searching YouLy Plus, LRCLIB & YouTube Music lyrics…", style = DesktopText.LyricInactive)
                             playback.lyrics.isEmpty() -> Text("No lyrics available for this track.", style = DesktopText.LyricInactive)
-                            else -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            else -> Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    // True alpha-mask edge fade (zero dark rectangle artifacts!)
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.12f to Color.Black,
+                                                0.84f to Color.Black,
+                                                1.0f to Color.Transparent,
+                                            ),
+                                            blendMode = BlendMode.DstIn,
+                                        )
+                                    },
+                            ) {
+                                val centered = lyricsAlignment == DesktopLyricsAlignment.CENTER
+                                val scaleOrigin = TransformOrigin(if (centered) 0.5f else 0f, 0.5f)
                                 LazyColumn(
                                     state = lyricsListState,
-                                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                                    contentPadding = PaddingValues(top = 72.dp, bottom = 140.dp),
+                                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                                    contentPadding = PaddingValues(top = 96.dp, bottom = 220.dp),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     itemsIndexed(playback.lyrics, key = { idx, l -> "${l.timeMs}#$idx" }) { idx, line ->
@@ -440,43 +491,79 @@ fun DesktopNowPlayingScreen(
                                         val distance = if (activeLyricIndex >= 0) kotlin.math.abs(idx - activeLyricIndex) else 0
 
                                         val lineScale by animateFloatAsState(
-                                            targetValue = if (active) 1.03f else 0.96f,
-                                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                                            targetValue = if (active) 1.04f else 0.96f,
+                                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 210f),
+                                        )
+                                        val lineLiftY by animateFloatAsState(
+                                            targetValue = if (active) -3.5f else 0f,
+                                            animationSpec = spring(dampingRatio = 0.70f, stiffness = 190f),
                                         )
                                         val lineAlpha by animateFloatAsState(
                                             targetValue = when {
-                                                active || !hasSynced -> if (line.isBackground) 0.78f else 1.0f
+                                                active || !hasSynced -> if (line.isBackground) 0.88f else 1.0f
                                                 hovered -> 0.90f
-                                                distance == 1 -> 0.56f
-                                                else -> 0.34f
+                                                distance == 1 -> 0.52f
+                                                distance == 2 -> 0.36f
+                                                else -> 0.24f
                                             },
-                                            animationSpec = tween(260),
+                                            animationSpec = tween(320, easing = MochyEase),
                                         )
                                         val blurRadius by animateDpAsState(
                                             targetValue = when {
                                                 !immersiveAmbientBlur || !hasSynced || active || hovered -> 0.dp
-                                                distance == 1 -> 1.0.dp
-                                                else -> 2.2.dp
+                                                distance == 1 -> 0.8.dp
+                                                distance == 2 -> 1.6.dp
+                                                else -> 2.4.dp
                                             },
-                                            animationSpec = tween(260),
+                                            animationSpec = tween(320, easing = MochyEase),
                                         )
 
+                                        // Consistent size hierarchy: active lines are ALWAYS prominent (even {bg} lines)
                                         val baseStyle = when {
-                                            line.isBackground -> DesktopText.Section
-                                            active -> DesktopText.Hero
-                                            else -> DesktopText.Title
+                                            active && line.isBackground -> DesktopText.Title.copy(
+                                                fontSize = 24.sp,
+                                                lineHeight = 32.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            active -> DesktopText.Hero.copy(
+                                                fontSize = 29.sp,
+                                                lineHeight = 37.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            line.isBackground -> DesktopText.Title.copy(
+                                                fontSize = 19.sp,
+                                                lineHeight = 26.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            else -> DesktopText.Title.copy(
+                                                fontSize = 22.sp,
+                                                lineHeight = 30.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
                                         }.copy(
-                                            textAlign = if (lyricsAlignment == DesktopLyricsAlignment.CENTER) TextAlign.Center else TextAlign.Start,
+                                            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                                         )
 
                                         if (active && line.words.isNotEmpty()) {
-                                            // Real YouLy Plus word-by-word karaoke highlight
+                                            // 60fps smooth per-word karaoke glow & alpha ramp
                                             val annotated = buildAnnotatedString {
-                                                line.words.forEach { w ->
-                                                    val sung = syncedPos + 120L >= w.timeMs
+                                                line.words.forEachIndexed { wIdx, w ->
+                                                    val nextTime = line.words.getOrNull(wIdx + 1)?.timeMs ?: (w.timeMs + 380L)
+                                                    val spanDur = (nextTime - w.timeMs).coerceIn(140L, 900L).toFloat()
+                                                    val progress = ((syncedPos - w.timeMs + 90L) / spanDur).coerceIn(0f, 1f)
+                                                    val wordAlpha = 0.34f + progress * 0.66f
                                                     withStyle(
                                                         SpanStyle(
-                                                            color = if (sung) Color.White else Color.White.copy(alpha = 0.38f),
+                                                            color = Color.White.copy(alpha = wordAlpha),
+                                                            shadow = if (progress > 0.35f) {
+                                                                Shadow(
+                                                                    color = Color.White.copy(alpha = 0.32f * progress),
+                                                                    offset = Offset.Zero,
+                                                                    blurRadius = 14f,
+                                                                )
+                                                            } else {
+                                                                null
+                                                            },
                                                         ),
                                                     ) {
                                                         append(w.text)
@@ -489,60 +576,49 @@ fun DesktopNowPlayingScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .graphicsLayer {
+                                                        transformOrigin = scaleOrigin
                                                         scaleX = lineScale
                                                         scaleY = lineScale
+                                                        translationY = lineLiftY
                                                         alpha = lineAlpha
                                                     }
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .hoverable(interaction)
                                                     .clickable(enabled = line.timeMs >= 0L) { onSeekTo(line.timeMs) }
-                                                    .padding(vertical = 3.dp, horizontal = 4.dp),
+                                                    .padding(vertical = 4.dp, horizontal = 6.dp),
                                             )
                                         } else {
                                             Text(
                                                 text = line.text,
-                                                style = baseStyle,
+                                                style = baseStyle.copy(
+                                                    shadow = if (active) {
+                                                        Shadow(
+                                                            color = Color.White.copy(alpha = 0.25f),
+                                                            offset = Offset.Zero,
+                                                            blurRadius = 12f,
+                                                        )
+                                                    } else {
+                                                        null
+                                                    },
+                                                ),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .graphicsLayer {
+                                                        transformOrigin = scaleOrigin
                                                         scaleX = lineScale
                                                         scaleY = lineScale
+                                                        translationY = lineLiftY
                                                         alpha = lineAlpha
                                                     }
                                                     .blur(blurRadius)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .hoverable(interaction)
                                                     .clickable(enabled = line.timeMs >= 0L) { onSeekTo(line.timeMs) }
-                                                    .padding(vertical = 3.dp, horizontal = 4.dp),
+                                                    .padding(vertical = 4.dp, horizontal = 6.dp),
                                             )
                                         }
                                     }
                                 }
-                                // Top & bottom edge fade scrims for cinematic lyric scroll
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(44.dp)
-                                        .align(Alignment.TopCenter)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0f to Color.Black.copy(alpha = 0.55f),
-                                                1f to Color.Transparent,
-                                            ),
-                                        ),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(56.dp)
-                                        .align(Alignment.BottomCenter)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0f to Color.Transparent,
-                                                1f to Color.Black.copy(alpha = 0.65f),
-                                            ),
-                                        ),
-                                )
                             }
                         }
                     } else {
