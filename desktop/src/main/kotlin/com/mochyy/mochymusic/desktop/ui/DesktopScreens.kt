@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -296,6 +297,7 @@ fun DesktopLibraryScreen(
     onPlayNext: (DesktopTrack) -> Unit,
     onAddToQueue: (DesktopTrack) -> Unit,
     onRemoveDownload: (String) -> Unit,
+    onOpenDownloadsFolder: () -> Unit,
     onClearHistory: () -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
@@ -391,6 +393,7 @@ fun DesktopLibraryScreen(
                     if (filteredDownloads.isNotEmpty()) {
                         MochyPillButton(text = "Play All", icon = Icons.Default.PlayArrow, bright = true, onClick = { onPlayTracks(filteredDownloads, 0) })
                     }
+                    MochyPillButton(text = "Open Folder", icon = Icons.Default.FolderOpen, onClick = onOpenDownloadsFolder)
                 }
                 if (filteredDownloads.isEmpty()) {
                     Text("Open Now Playing (⌘E) and click Download to save songs for offline playback.", style = DesktopText.Sub)

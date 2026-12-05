@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -198,28 +199,17 @@ fun DesktopNowPlayingScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MochyMark(size = 22.dp, tint = Color.White)
-                    Text("NOW PLAYING", style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.85f)))
                     MochyAudioFormatBadge(
                         sourceClient = playback.sourceClient,
                         downloadFormat = track.downloadFormat,
                     )
                     playback.sonicTag?.let { tag ->
                         Text(
-                            "$tag · CNN",
-                            style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.85f)),
+                            tag,
+                            style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.80f)),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .padding(horizontal = 9.dp, vertical = 2.dp),
-                        )
-                    }
-                    playback.sourceClient?.let { src ->
-                        Text(
-                            src,
-                            style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.72f)),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .background(Color.White.copy(alpha = 0.12f))
                                 .padding(horizontal = 9.dp, vertical = 2.dp),
                         )
                     }
@@ -242,14 +232,14 @@ fun DesktopNowPlayingScreen(
                 ) {
                     DesktopArtwork(
                         url = track.thumbnailUrl,
-                        size = 290.dp,
+                        size = 300.dp,
                         shape = RoundedCornerShape(26.dp),
                         modifier = Modifier
                             .graphicsLayer {
                                 scaleX = coverScale
                                 scaleY = coverScale
                             }
-                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(26.dp)),
+                            .shadow(32.dp, RoundedCornerShape(26.dp)),
                     )
 
                     MochyAudioVisualizer(

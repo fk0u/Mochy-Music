@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -274,17 +275,16 @@ fun MochyHeroCarousel(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(232.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp)),
+            .height(236.dp)
+            .clip(RoundedCornerShape(24.dp)),
     ) {
         heroArt?.bitmap?.let { bmp ->
             Image(
                 bitmap = bmp,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().blur(56.dp),
-                alpha = 0.36f,
+                modifier = Modifier.matchParentSize().blur(64.dp),
+                alpha = 0.44f,
             )
         }
         Box(
@@ -292,9 +292,9 @@ fun MochyHeroCarousel(
                 .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to accent.copy(alpha = 0.34f),
-                        0.55f to DesktopColors.Surface.copy(alpha = 0.78f),
-                        1f to DesktopColors.Background.copy(alpha = 0.88f),
+                        0f to accent.copy(alpha = 0.30f),
+                        0.55f to DesktopColors.Surface.copy(alpha = 0.64f),
+                        1f to DesktopColors.Background.copy(alpha = 0.78f),
                     ),
                 ),
         )
@@ -307,29 +307,34 @@ fun MochyHeroCarousel(
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
             ) {
                 DesktopArtwork(
                     url = track.thumbnailUrl,
-                    size = 172.dp,
+                    size = 180.dp,
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(18.dp)),
+                    modifier = Modifier.shadow(24.dp, RoundedCornerShape(18.dp)),
                 )
                 Column(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(label, style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.78f)))
+                    Text(label, style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.76f)))
                     Spacer(Modifier.height(6.dp))
-                    Text(track.title, style = DesktopText.Hero, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        track.title,
+                        style = DesktopText.Hero.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.05).em),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(5.dp))
                     ClickableArtistLinks(
                         artists = track.resolvedArtists(),
                         fallbackText = track.artist,
-                        style = DesktopText.Section.copy(color = Color.White.copy(alpha = 0.86f)),
+                        style = DesktopText.Section.copy(color = Color.White.copy(alpha = 0.88f)),
                         onOpenArtist = onOpenArtist,
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(18.dp))
                     MochyPillButton(
                         text = "Play Now",
                         icon = Icons.Default.PlayArrow,

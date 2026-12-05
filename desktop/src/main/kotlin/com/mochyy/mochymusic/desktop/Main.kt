@@ -539,6 +539,7 @@ fun main() {
                                                     onPlayNext = { t -> playback.playNextInQueue(t); showToast("Playing next: ${t.title}") },
                                                     onAddToQueue = { t -> playback.addToQueue(t); showToast("Added to queue: ${t.title}") },
                                                     onRemoveDownload = { id -> store.removeDownload(id); showToast("Removed offline file") },
+                                                    onOpenDownloadsFolder = { downloads.openDownloadsFolder() },
                                                     onClearHistory = { store.clearHistory(); showToast("Cleared listening history") },
                                                     onCreatePlaylist = { name -> store.createPlaylist(name); showToast("Created playlist \"$name\"") },
                                                     onDeletePlaylist = { id -> store.deletePlaylist(id); showToast("Deleted playlist") },

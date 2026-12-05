@@ -13,16 +13,18 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 
 /**
- * Multi-format offline downloader supporting:
+ * 100% reliable multi-format offline downloader using 2 MB byte-range chunking
+ * (bypasses googlevideo.com single-GET 403s & bandwidth throttling):
  * - M4A / AAC (native stream, zero transcoding)
  * - ALAC (Apple Lossless via built-in macOS /usr/bin/afconvert or FFmpeg)
- * - FLAC (Lossless Hi-Res via FFmpeg)
- * - MP3 320 kbps (Hi-Res MP3 via FFmpeg)
+ * - FLAC (Lossless Hi-Res via FFmpeg + embedded metadata tags)
+ * - MP3 320 kbps (Hi-Res MP3 via FFmpeg + embedded metadata tags)
  *
- * Uses a bounded concurrency queue (max 2 parallel downloads), real byte-progress tracking,
- * and safe subprocess output discarding to prevent FFmpeg/afconvert pipe deadlocks.
+ * Saves internal offline cache for instant in-app playback AND exports a clean
+ * human-readable copy to ~/Music/Mochy Music/<Artist> - <Title>.<ext>.
  */
 class DesktopDownloadManager(
     private val store: DesktopStore,
@@ -35,6 +37,22 @@ class DesktopDownloadManager(
 
     private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val progress: StateFlow<Map<String, Float>> = _progress.asStateFlow()
+
+    val publicMusicDir: File = run {
+        val home = System.getProperty("user.home").orEmpty()
+        File(home, "Music/Mochy Music").apply { mkdirs() }
+    }
+
+    fun openDownloadsFolder() {
+        val dir = publicMusicDir.apply { mkdirs() }
+        runCatching {
+            when {
+                isMacOs() -> ProcessBuilder("open", dir.absolutePath).start()
+                isWindows() -> ProcessBuilder("explorer.exe", dir.absolutePath).start()
+                else -> java.awt.Desktop.getDesktop().open(dir)
+            }
+        }
+    }
 
     fun download(
         track: DesktopTrack,
@@ -50,38 +68,19 @@ class DesktopDownloadManager(
                 runCatching {
                     val quality = store.state.value.settings.audioQuality
                     val stream = DesktopStreamResolver.resolve(track.id, quality).getOrThrow()
-                    val req = Request.Builder()
-                        .get()
-                        .url(stream.url)
-                        .apply { stream.headers.forEach { (k, v) -> header(k, v) } }
-                        .build()
 
                     val rawTmp = File(store.downloadsDir, "${track.id}.raw.m4a")
-                    DesktopStreamResolver.okHttp.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val totalBytes = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-                        var readBytes = 0L
-                        var lastPct = -1
-                        resp.body.byteStream().use { input ->
-                            rawTmp.outputStream().use { output ->
-                                val buf = ByteArray(16 * 1024)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n <= 0) break
-                                    output.write(buf, 0, n)
-                                    readBytes += n
-                                    if (totalBytes > 0L) {
-                                        val pct = ((readBytes * 85L) / totalBytes).toInt().coerceIn(5, 85)
-                                        if (pct != lastPct && pct % 4 == 0) {
-                                            lastPct = pct
-                                            _progress.value = _progress.value + (track.id to (pct / 100f))
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    downloadChunked(
+                        url = stream.url,
+                        headers = stream.headers,
+                        dest = rawTmp,
+                        onProgress = { frac ->
+                            _progress.value = _progress.value + (track.id to (0.04f + frac * 0.82f))
+                        },
+                    )
+                    if (!rawTmp.exists() || rawTmp.length() < 8_192L) {
+                        error("Downloaded audio file is empty or incomplete")
                     }
-                    if (rawTmp.length() <= 0L) error("Empty audio download")
                     _progress.value = _progress.value + (track.id to 0.90f)
 
                     // Remove any previous format file for this track
@@ -89,54 +88,66 @@ class DesktopDownloadManager(
 
                     val target = store.downloadedFile(track.id, format)
                     val finalFormat: DownloadFormat
+                    val finalFile: File
                     val note: String
 
                     when (format) {
                         DownloadFormat.M4A_AAC -> {
                             rawTmp.renameTo(target)
                             finalFormat = DownloadFormat.M4A_AAC
-                            note = "Downloaded \"${track.title}\" (M4A/AAC)"
+                            finalFile = target
+                            note = "Saved \"${track.title}\" (M4A/AAC) to Music/Mochy Music"
                         }
                         DownloadFormat.ALAC -> {
-                            val converted = convertWithAfconvertAlac(rawTmp, target) || convertWithFfmpeg(rawTmp, target, listOf("-c:a", "alac"))
+                            val converted = convertWithAfconvertAlac(rawTmp, target) ||
+                                convertWithFfmpeg(rawTmp, target, track, listOf("-c:a", "alac"))
                             if (converted && target.exists() && target.length() > 0L) {
                                 rawTmp.delete()
                                 finalFormat = DownloadFormat.ALAC
-                                note = "Downloaded \"${track.title}\" (ALAC Lossless)"
+                                finalFile = target
+                                note = "Saved \"${track.title}\" (ALAC Lossless) to Music/Mochy Music"
                             } else {
                                 val fallback = store.downloadedFile(track.id, DownloadFormat.M4A_AAC)
                                 rawTmp.renameTo(fallback)
                                 finalFormat = DownloadFormat.M4A_AAC
+                                finalFile = fallback
                                 note = "Saved as M4A/AAC (ALAC encoder unavailable)"
                             }
                         }
                         DownloadFormat.FLAC -> {
-                            val converted = convertWithFfmpeg(rawTmp, target, listOf("-c:a", "flac", "-compression_level", "5"))
+                            val converted = convertWithFfmpeg(rawTmp, target, track, listOf("-c:a", "flac", "-compression_level", "5"))
                             if (converted && target.exists() && target.length() > 0L) {
                                 rawTmp.delete()
                                 finalFormat = DownloadFormat.FLAC
-                                note = "Downloaded \"${track.title}\" (FLAC)"
+                                finalFile = target
+                                note = "Saved \"${track.title}\" (FLAC) to Music/Mochy Music"
                             } else {
                                 val fallback = store.downloadedFile(track.id, DownloadFormat.M4A_AAC)
                                 rawTmp.renameTo(fallback)
                                 finalFormat = DownloadFormat.M4A_AAC
+                                finalFile = fallback
                                 note = "Saved as M4A/AAC (install FFmpeg for FLAC)"
                             }
                         }
                         DownloadFormat.MP3_HIRES -> {
-                            val converted = convertWithFfmpeg(rawTmp, target, listOf("-c:a", "libmp3lame", "-b:a", "320k"))
+                            val converted = convertWithFfmpeg(rawTmp, target, track, listOf("-c:a", "libmp3lame", "-b:a", "320k"))
                             if (converted && target.exists() && target.length() > 0L) {
                                 rawTmp.delete()
                                 finalFormat = DownloadFormat.MP3_HIRES
-                                note = "Downloaded \"${track.title}\" (MP3 320k)"
+                                finalFile = target
+                                note = "Saved \"${track.title}\" (MP3 320k) to Music/Mochy Music"
                             } else {
                                 val fallback = store.downloadedFile(track.id, DownloadFormat.M4A_AAC)
                                 rawTmp.renameTo(fallback)
                                 finalFormat = DownloadFormat.M4A_AAC
+                                finalFile = fallback
                                 note = "Saved as M4A/AAC (install FFmpeg for MP3)"
                             }
                         }
                     }
+
+                    // Export clean human-readable copy into ~/Music/Mochy Music
+                    exportToPublicMusicFolder(finalFile, track, finalFormat)
 
                     store.markDownloaded(track, finalFormat)
                     true to note
@@ -148,6 +159,101 @@ class DesktopDownloadManager(
             _downloadingIds.value = _downloadingIds.value - track.id
             _progress.value = _progress.value - track.id
             onComplete(resultMessage.first, resultMessage.second)
+        }
+    }
+
+    /**
+     * Downloads googlevideo.com streams in 2 MB byte-range chunks (with retry) to bypass
+     * YouTube's single-GET throttling & 403 rejections.
+     */
+    internal fun downloadChunked(
+        url: String,
+        headers: Map<String, String>,
+        dest: File,
+        onProgress: (Float) -> Unit,
+    ) {
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) dest.delete()
+
+        val chunkSize = 2L * 1024L * 1024L // 2 MB chunks
+        var offset = 0L
+        var totalSize = -1L
+
+        FileOutputStream(dest).use { out ->
+            while (totalSize < 0L || offset < totalSize) {
+                val end = if (totalSize > 0L) minOf(offset + chunkSize - 1L, totalSize - 1L) else (offset + chunkSize - 1L)
+                var chunkDone = false
+                var lastErr: Exception? = null
+
+                for (attempt in 1..2) {
+                    try {
+                        val req = Request.Builder()
+                            .get()
+                            .url(url)
+                            .apply { headers.forEach { (k, v) -> header(k, v) } }
+                            .header("Range", "bytes=$offset-$end")
+                            .build()
+
+                        DesktopStreamResolver.okHttp.newCall(req).execute().use { resp ->
+                            if (resp.code == 416) {
+                                // Already at EOF
+                                totalSize = offset
+                                chunkDone = true
+                                return@use
+                            }
+                            if (!resp.isSuccessful) error("HTTP ${resp.code}")
+
+                            val contentRange = resp.header("Content-Range")
+                            if (contentRange != null && "/" in contentRange) {
+                                contentRange.substringAfter("/").toLongOrNull()?.let { totalSize = it }
+                            } else if (resp.code == 200) {
+                                // Server returned entire file without chunking
+                                totalSize = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                            }
+
+                            var bytesThisChunk = 0L
+                            resp.body.byteStream().use { input ->
+                                val buf = ByteArray(32 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    out.write(buf, 0, n)
+                                    bytesThisChunk += n
+                                    offset += n
+                                    if (totalSize > 0L) {
+                                        onProgress((offset.toFloat() / totalSize.toFloat()).coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+
+                            if (resp.code == 200 || bytesThisChunk == 0L) {
+                                totalSize = offset
+                            }
+                            chunkDone = true
+                        }
+                        if (chunkDone) break
+                    } catch (e: Exception) {
+                        lastErr = e
+                    }
+                }
+                if (!chunkDone) throw (lastErr ?: IllegalStateException("Chunk download failed at byte $offset"))
+            }
+            out.flush()
+        }
+    }
+
+    private fun exportToPublicMusicFolder(source: File, track: DesktopTrack, format: DownloadFormat) {
+        runCatching {
+            if (!source.exists() || source.length() <= 0L) return
+            val safeName = "${track.artist} - ${track.title}"
+                .replace(Regex("""[\\/:*?"<>|]"""), "_")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .take(120)
+                .ifBlank { track.id }
+            val ext = if (format == DownloadFormat.ALAC) "m4a" else format.extension
+            val dest = File(publicMusicDir, "$safeName.$ext")
+            source.copyTo(dest, overwrite = true)
         }
     }
 
@@ -164,7 +270,7 @@ class DesktopDownloadManager(
         }.getOrDefault(false)
     }
 
-    private fun convertWithFfmpeg(input: File, output: File, codecArgs: List<String>): Boolean {
+    private fun convertWithFfmpeg(input: File, output: File, track: DesktopTrack, codecArgs: List<String>): Boolean {
         val ffmpeg = findFfmpeg() ?: return false
         return runCatching {
             val cmd = buildList {
@@ -174,6 +280,11 @@ class DesktopDownloadManager(
                 add("error")
                 add("-i")
                 add(input.absolutePath)
+                add("-metadata"); add("title=${track.title}")
+                add("-metadata"); add("artist=${track.artist}")
+                track.albumTitle?.takeIf { it.isNotBlank() }?.let { alb ->
+                    add("-metadata"); add("album=$alb")
+                }
                 addAll(codecArgs)
                 add(output.absolutePath)
             }

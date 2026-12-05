@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
 import com.mochyy.mochymusic.desktop.data.DesktopTrack
 import kotlinx.coroutines.Dispatchers
@@ -272,8 +273,8 @@ fun DesktopMediaCard(
                 }
                 .clip(shape)
                 .border(
-                    width = if (hovered) 1.5.dp else 1.dp,
-                    color = if (hovered) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
+                    width = if (hovered) 1.5.dp else 0.dp,
+                    color = if (hovered) Color.White.copy(alpha = 0.42f) else Color.Transparent,
                     shape = shape,
                 ),
         ) {
@@ -378,8 +379,8 @@ fun MochyTrackRow(
             DesktopArtwork(url = thumbnailUrl, size = 40.dp, shape = RoundedCornerShape(8.dp))
             Spacer(Modifier.width(12.dp))
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = DesktopText.Item, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = DesktopText.Item.copy(lineHeight = 20.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (artists.isNotEmpty() && onOpenArtist != null) {
                 ClickableArtistLinks(
                     artists = artists,
