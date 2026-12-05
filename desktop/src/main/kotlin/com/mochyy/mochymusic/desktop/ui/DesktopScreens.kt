@@ -66,6 +66,7 @@ import com.mochyy.mochymusic.desktop.data.DesktopAudioQuality
 import com.mochyy.mochymusic.desktop.data.DesktopLogger
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsAlignment
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsProvider
+import com.mochyy.mochymusic.desktop.data.DesktopPersistedState
 import com.mochyy.mochymusic.desktop.data.DesktopPlaylist
 import com.mochyy.mochymusic.desktop.data.DesktopSavedAlbum
 import com.mochyy.mochymusic.desktop.data.DesktopSavedArtist
@@ -75,6 +76,8 @@ import com.mochyy.mochymusic.desktop.data.LogLevel
 import com.mochyy.mochymusic.desktop.data.toDesktopTrack
 import com.mochyy.mochymusic.desktop.ml.ExplorationMode
 import com.mochyy.mochymusic.desktop.ml.MochyRecommendationEngine
+import com.mochyy.mochymusic.desktop.ml.PersonalizedMix
+import com.mochyy.mochymusic.desktop.ml.PersonalizedMixGenerator
 import com.music.innertube.YouTube
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
@@ -91,6 +94,7 @@ sealed interface DesktopDetailTarget {
     data class Album(val browseId: String, val releaseHint: String? = null) : DesktopDetailTarget
     data class Playlist(val playlistId: String) : DesktopDetailTarget
     data class Artist(val browseId: String) : DesktopDetailTarget
+    data class Mix(val mix: PersonalizedMix) : DesktopDetailTarget
 }
 
 @Composable
@@ -112,17 +116,21 @@ private fun MochySectionHeader(title: String) {
 
 @Composable
 fun DesktopHomeScreen(
-    recentTracks: List<DesktopTrack>,
-    playCounts: Map<String, Int>,
+    persisted: DesktopPersistedState,
     mlEngine: MochyRecommendationEngine,
     mlMode: ExplorationMode,
     onSelectMlMode: (ExplorationMode) -> Unit,
     onPlayTrack: (DesktopTrack) -> Unit,
+    onPlayTracks: (List<DesktopTrack>, Int) -> Unit,
+    onOpenMix: (PersonalizedMix) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (DesktopArtistRef) -> Unit,
 ) {
+    val recentTracks = persisted.recentTracks
+    val playCounts = persisted.playCounts
     var homePage by remember { mutableStateOf<HomePage?>(null) }
+    var expandedPool by remember { mutableStateOf<List<DesktopTrack>>(emptyList()) }
     var selectedChip by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -141,31 +149,47 @@ fun DesktopHomeScreen(
 
     LaunchedEffect(Unit) { load() }
 
-    val heroTracks: List<DesktopTrack> = remember(recentTracks, homePage) {
-        val homeSongs = homePage?.sections
+    val homeSongs = remember(homePage) {
+        homePage?.sections
             ?.asSequence()
             ?.flatMap { it.items.asSequence() }
             ?.filterIsInstance<SongItem>()
             ?.map { it.toDesktopTrack() }
             ?.toList()
             .orEmpty()
+    }
+
+    // Expand candidate pool asynchronously via YouTube Radio seeds so Discover Weekly & Daily Mixes have fresh songs
+    LaunchedEffect(homeSongs, recentTracks.firstOrNull()?.id) {
+        val seedPool = (homeSongs + persisted.likedTracks + recentTracks).distinctBy { it.id }
+        if (expandedPool.isEmpty() && seedPool.isNotEmpty()) {
+            expandedPool = seedPool
+        }
+        val expanded = PersonalizedMixGenerator.expandCandidatePool(persisted, homeSongs)
+        if (expanded.isNotEmpty()) {
+            expandedPool = expanded
+        }
+    }
+
+    val heroTracks: List<DesktopTrack> = remember(recentTracks, homeSongs) {
         (recentTracks.take(4) + homeSongs).distinctBy { it.id }.take(6)
     }
     val topGlowCovers = remember(heroTracks) { heroTracks.mapNotNull { it.thumbnailUrl }.take(2) }
-    val mlSmartMix = remember(homePage, recentTracks, playCounts, mlMode) {
-        val pool = (
-            recentTracks +
-                homePage?.sections
-                    ?.flatMap { it.items }
-                    ?.filterIsInstance<SongItem>()
-                    ?.map { it.toDesktopTrack() }
-                    .orEmpty()
-            ).distinctBy { it.id }
-        mlEngine.rankCandidates(
-            candidates = pool,
+
+    val personalizedMixes = remember(expandedPool, persisted.likedTracks, recentTracks, playCounts) {
+        PersonalizedMixGenerator.generateMixes(mlEngine, persisted, expandedPool)
+    }
+
+    // Diverse "For You" picks: strictly excludes the 4 most recently played tracks & caps max 2 per artist (MMR)
+    val mlSmartMix = remember(expandedPool, recentTracks, playCounts, mlMode) {
+        val excludeRecent = recentTracks.take(4).map { it.id }.toSet()
+        val ranked = mlEngine.rankCandidates(
+            candidates = expandedPool,
             playCounts = playCounts,
-            limit = 10,
-        )
+            excludeIds = excludeRecent,
+            limit = 28,
+        ).map { it.track }
+        PersonalizedMixGenerator.diversify(ranked, limit = 12, maxPerArtist = 2)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -188,19 +212,36 @@ fun DesktopHomeScreen(
                 }
             }
 
+            if (personalizedMixes.isNotEmpty()) {
+                item(key = "made_for_you_mixes") {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        MochySectionHeader("Made For You")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(personalizedMixes, key = { it.id }) { mix ->
+                                MochyMixCard(
+                                    mix = mix,
+                                    onPlayMix = { onPlayTracks(mix.tracks, 0) },
+                                    onOpenMix = { onOpenMix(mix) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (mlSmartMix.isNotEmpty()) {
                 item(key = "ml_smart_mix") {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         MochySectionHeader("For You")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            items(mlSmartMix, key = { "ml_${it.track.id}" }) { rec ->
-                                val firstArtist = rec.track.resolvedArtists().firstOrNull()
+                            items(mlSmartMix, key = { "ml_${it.id}" }) { track ->
+                                val firstArtist = track.resolvedArtists().firstOrNull()
                                 DesktopMediaCard(
-                                    title = rec.track.title,
-                                    subtitle = rec.track.artist,
-                                    thumbnailUrl = rec.track.thumbnailUrl,
+                                    title = track.title,
+                                    subtitle = track.artist,
+                                    thumbnailUrl = track.thumbnailUrl,
                                     onSubtitleClick = firstArtist?.let { a -> { onOpenArtist(a) } },
-                                    onClick = { onPlayTrack(rec.track) },
+                                    onClick = { onPlayTrack(track) },
                                 )
                             }
                         }
@@ -681,7 +722,7 @@ fun DesktopDetailScreen(
                     tracks = page.songs.map { it.toDesktopTrack() }
                 }
             }
-            is DesktopDetailTarget.Artist -> Unit
+            is DesktopDetailTarget.Artist, is DesktopDetailTarget.Mix -> Unit
         }
         loading = false
     }

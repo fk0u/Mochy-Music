@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.desktop
 
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
+import com.mochyy.mochymusic.desktop.data.DesktopPersistedState
 import com.mochyy.mochymusic.desktop.data.DesktopTrack
 import com.mochyy.mochymusic.desktop.ml.AudioSpectralCnn
 import com.mochyy.mochymusic.desktop.ml.BartContextualBandit
@@ -8,6 +9,7 @@ import com.mochyy.mochymusic.desktop.ml.ExplorationMode
 import com.mochyy.mochymusic.desktop.ml.MatrixFactorizationModel
 import com.mochyy.mochymusic.desktop.ml.MochyRecommendationEngine
 import com.mochyy.mochymusic.desktop.ml.MusicKnowledgeGnn
+import com.mochyy.mochymusic.desktop.ml.PersonalizedMixGenerator
 import com.mochyy.mochymusic.desktop.ml.SessionTransformer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -100,5 +102,36 @@ class RecommendationEngineTest {
         val engine2 = MochyRecommendationEngine()
         engine2.restoreSnapshot(snapshot)
         assertEquals("Deep Bass", engine2.getSonicTag(t1.id))
+    }
+
+    @Test
+    fun personalizedMixesDiversifyArtistsAndBuildDiscoverWeekly() {
+        val engine = MochyRecommendationEngine()
+        val recent = listOf(
+            DesktopTrack("r1", "Song A1", "Artist A", "https://img/1", 200),
+            DesktopTrack("r2", "Song A2", "Artist A", "https://img/2", 200),
+            DesktopTrack("r3", "Song A3", "Artist A", "https://img/3", 200),
+            DesktopTrack("r4", "Song B1", "Artist B", "https://img/4", 200),
+        )
+        val unseen = (1..8).map { i ->
+            DesktopTrack("u$i", "Fresh $i", "Fresh Artist ${(i % 4) + 1}", "https://img/u$i", 210)
+        }
+        val state = DesktopPersistedState(
+            recentTracks = recent,
+            likedTracks = listOf(recent[0], recent[3]),
+            playCounts = mapOf("r1" to 5, "r4" to 3),
+        )
+        engine.bootstrap(state)
+
+        // MMR diversity caps max 2 per artist
+        val diversified = PersonalizedMixGenerator.diversify(recent + unseen, limit = 8, maxPerArtist = 2)
+        val countA = diversified.count { it.artist == "Artist A" }
+        assertTrue("MMR should cap Artist A to <= 2, got $countA", countA <= 2)
+
+        val mixes = PersonalizedMixGenerator.generateMixes(engine, state, recent + unseen)
+        assertTrue("Should generate >= 4 personalized mixes", mixes.size >= 4)
+        val discover = mixes.firstOrNull { it.id == "discover_weekly" }
+        assertTrue("Discover Weekly should exist", discover != null)
+        assertTrue("Discover Weekly must only contain unseen tracks", discover!!.tracks.none { it.id in recent.map { r -> r.id } })
     }
 }

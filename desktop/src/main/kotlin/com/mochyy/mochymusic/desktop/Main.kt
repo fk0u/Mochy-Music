@@ -86,6 +86,7 @@ import com.mochyy.mochymusic.desktop.ui.DesktopDownloadsScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopExploreScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopHomeScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopLibraryScreen
+import com.mochyy.mochymusic.desktop.ui.DesktopMixScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopNowPlayingScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopPlayerBar
 import com.mochyy.mochymusic.desktop.ui.DesktopRightDrawer
@@ -570,6 +571,7 @@ fun main() {
                                                     is DesktopDetailTarget.Artist -> "Artist"
                                                     is DesktopDetailTarget.Album -> topDetail.releaseHint ?: "Album"
                                                     is DesktopDetailTarget.Playlist -> "Playlist"
+                                                    is DesktopDetailTarget.Mix -> topDetail.mix.title
                                                     null -> activeTab.label
                                                 }
                                                 Text(breadcrumb, style = DesktopText.Section.copy(color = Color.White.copy(alpha = 0.82f)))
@@ -692,9 +694,31 @@ fun main() {
                                                     onOpenAlbum = { id, hint -> pushDetail(DesktopDetailTarget.Album(id, hint)) },
                                                     onOpenArtist = ::openArtist,
                                                 )
+                                                is DesktopDetailTarget.Mix -> DesktopMixScreen(
+                                                    mix = currentKey.mix,
+                                                    currentTrackId = playState.currentTrack?.id,
+                                                    onBack = ::popDetail,
+                                                    onPlayTracks = { tracks, idx -> playback.playTracks(tracks, idx, fetchRadioIfSingle = false) },
+                                                    onPlayNext = { t -> playback.playNextInQueue(t); showToast("Playing next: ${t.title}") },
+                                                    onAddToQueue = { t -> playback.addToQueue(t); showToast("Added to queue: ${t.title}") },
+                                                    onAddAllToQueue = { list -> playback.addAllToQueue(list); showToast("Added ${list.size} tracks to queue") },
+                                                    onRequestDownload = { downloadModalTrack = it },
+                                                    onDownloadAll = { list ->
+                                                        val fmt = persisted.settings.defaultDownloadFormat
+                                                        showToast("Downloading ${list.size} tracks (${fmt.badge})…")
+                                                        list.forEach { t -> downloads.download(t, fmt) { _, _ -> } }
+                                                    },
+                                                    onSaveAsPlaylist = { mix ->
+                                                        val pl = store.createPlaylist(mix.title)
+                                                        if (pl != null) {
+                                                            mix.tracks.forEach { t -> store.addTrackToPlaylist(pl.id, t) }
+                                                            showToast("Saved \"${mix.title}\" to Library Playlists")
+                                                        }
+                                                    },
+                                                    onOpenArtist = ::openArtist,
+                                                )
                                                 DesktopTab.HOME -> DesktopHomeScreen(
-                                                    recentTracks = persisted.recentTracks,
-                                                    playCounts = persisted.playCounts,
+                                                    persisted = persisted,
                                                     mlEngine = mlEngine,
                                                     mlMode = mlMode,
                                                     onSelectMlMode = { m ->
@@ -702,6 +726,8 @@ fun main() {
                                                         showToast("BaRT ML Mode: ${m.label}")
                                                     },
                                                     onPlayTrack = { playback.playTracks(listOf(it)) },
+                                                    onPlayTracks = { tracks, idx -> playback.playTracks(tracks, idx, fetchRadioIfSingle = false) },
+                                                    onOpenMix = { mix -> pushDetail(DesktopDetailTarget.Mix(mix)) },
                                                     onOpenAlbum = { id, hint -> pushDetail(DesktopDetailTarget.Album(id, hint)) },
                                                     onOpenPlaylist = { pushDetail(DesktopDetailTarget.Playlist(it)) },
                                                     onOpenArtist = ::openArtist,
