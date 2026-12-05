@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
 import com.mochyy.mochymusic.desktop.data.DesktopAudioQuality
+import com.mochyy.mochymusic.desktop.data.DesktopLogger
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsAlignment
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsProvider
 import com.mochyy.mochymusic.desktop.data.DesktopPlaylist
@@ -69,6 +71,7 @@ import com.mochyy.mochymusic.desktop.data.DesktopSavedAlbum
 import com.mochyy.mochymusic.desktop.data.DesktopSavedArtist
 import com.mochyy.mochymusic.desktop.data.DesktopSettings
 import com.mochyy.mochymusic.desktop.data.DesktopTrack
+import com.mochyy.mochymusic.desktop.data.LogLevel
 import com.mochyy.mochymusic.desktop.data.toDesktopTrack
 import com.mochyy.mochymusic.desktop.ml.ExplorationMode
 import com.mochyy.mochymusic.desktop.ml.MochyRecommendationEngine
@@ -791,8 +794,13 @@ fun DesktopSettingsScreen(
     onOpenEqualizer: () -> Unit,
     onToggleAmbientBlur: () -> Unit,
     onCycleSleepTimer: () -> Unit,
+    onExportDeviceLog: () -> Unit,
+    onOpenLogsFolder: () -> Unit,
+    onClearDeviceLogs: () -> Unit,
 ) {
     val arch = remember { "${System.getProperty("os.name")} · ${System.getProperty("os.arch")}" }
+    val logEntries by DesktopLogger.entries.collectAsState()
+    var logFilter by remember { mutableStateOf<LogLevel?>(null) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(28.dp),
@@ -960,6 +968,74 @@ fun DesktopSettingsScreen(
                 Text("Keyboard Shortcuts", style = DesktopText.Section)
                 Text("Space: Play/Pause · ⌘/Ctrl+F: Search · ⌘/Ctrl+E: Full-Screen Player · ⌘/Ctrl+L: Lyrics · ⌘/Ctrl+←/→: Prev/Next · ⌘/Ctrl+↑/↓: Volume", style = DesktopText.Sub)
                 Text("macOS Media Keys & Control Center artwork, plus native Windows MediaPlayer are supported out of the box.", style = DesktopText.Sub)
+            }
+        }
+        item(key = "device_logs") {
+            val filteredLogs = remember(logEntries, logFilter) {
+                val list = if (logFilter == null) logEntries else logEntries.filter { it.level == logFilter }
+                list.takeLast(14).asReversed()
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(DesktopColors.Surface.copy(alpha = 0.88f))
+                    .border(1.dp, DesktopColors.Border, RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Device Diagnostics & Persistent Logs", style = DesktopText.Section)
+                        Text(DesktopLogger.logFile.absolutePath, style = DesktopText.Ledger)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MochyPillButton(text = "Save Log to Desktop", bright = true, onClick = onExportDeviceLog)
+                        MochyPillButton(text = "Open Folder", icon = Icons.Default.FolderOpen, onClick = onOpenLogsFolder)
+                        MochyPillButton(text = "Clear", icon = Icons.Default.Delete, onClick = onClearDeviceLogs)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MochyPillButton(text = "All (${logEntries.size})", bright = logFilter == null, onClick = { logFilter = null })
+                    LogLevel.entries.forEach { lvl ->
+                        MochyPillButton(
+                            text = lvl.tag,
+                            bright = logFilter == lvl,
+                            onClick = { logFilter = if (logFilter == lvl) null else lvl },
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (filteredLogs.isEmpty()) {
+                        Text("No log entries recorded yet.", style = DesktopText.Ledger)
+                    } else {
+                        filteredLogs.forEach { entry ->
+                            val color = when (entry.level) {
+                                LogLevel.ERROR -> Color(0xFFFF8A80)
+                                LogLevel.WARN -> Color(0xFFFFD180)
+                                LogLevel.INFO -> DesktopColors.TextSecondary
+                            }
+                            Text(
+                                entry.formatLine(),
+                                style = DesktopText.Ledger.copy(color = color),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
         item(key = "about") {

@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.desktop.playback
 
+import com.mochyy.mochymusic.desktop.data.DesktopLogger
 import com.mochyy.mochymusic.desktop.data.DesktopLyricsProvider
 import com.mochyy.mochymusic.desktop.data.DesktopStore
 import com.mochyy.mochymusic.desktop.data.DesktopTrack
@@ -94,6 +95,7 @@ class DesktopPlaybackController(
         onRemoteNext = { skipNext() },
         onRemotePrev = { skipPrevious() },
         onError = { msg ->
+            DesktopLogger.error("Audio", msg)
             _state.value = _state.value.copy(isBuffering = false, isPlaying = false, error = msg)
         },
     )
@@ -223,8 +225,10 @@ class DesktopPlaybackController(
                     durationMs = if (stream.durationMs > 0L) stream.durationMs else _state.value.durationMs,
                     sourceClient = stream.sourceClient,
                 )
+                DesktopLogger.info("Playback", "Playing \"${track.title}\" via ${stream.sourceClient} (${stream.mimeType})")
                 prefetchNext()
             }.onFailure { err ->
+                DesktopLogger.error("Stream", "Resolve failed for \"${track.title}\": ${err.message}")
                 _state.value = _state.value.copy(
                     isBuffering = false,
                     isPlaying = false,

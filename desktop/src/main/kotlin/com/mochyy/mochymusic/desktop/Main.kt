@@ -30,8 +30,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -59,10 +62,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
+import com.mochyy.mochymusic.desktop.data.DesktopLogger
 import com.mochyy.mochymusic.desktop.data.DesktopStore
 import com.mochyy.mochymusic.desktop.data.DesktopTrack
 import com.mochyy.mochymusic.desktop.ml.MochyRecommendationEngine
@@ -76,6 +82,7 @@ import com.mochyy.mochymusic.desktop.ui.DesktopArtistScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopColors
 import com.mochyy.mochymusic.desktop.ui.DesktopDetailScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopDetailTarget
+import com.mochyy.mochymusic.desktop.ui.DesktopDownloadsScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopExploreScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopHomeScreen
 import com.mochyy.mochymusic.desktop.ui.DesktopLibraryScreen
@@ -90,6 +97,7 @@ import com.mochyy.mochymusic.desktop.ui.MochyDownloadFormatModal
 import com.mochyy.mochymusic.desktop.ui.MochyEase
 import com.mochyy.mochymusic.desktop.ui.MochyEqualizerModal
 import com.mochyy.mochymusic.desktop.ui.MochyMark
+import com.mochyy.mochymusic.desktop.ui.MochyPillButton
 import com.mochyy.mochymusic.desktop.ui.MochyPlaylistPickerModal
 import com.mochyy.mochymusic.desktop.ui.MochyToastPill
 import com.mochyy.mochymusic.desktop.ui.RightDrawerMode
@@ -105,11 +113,11 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import javax.imageio.ImageIO
 
-// 4 clean flagship pages: Home, Explore (includes Search), Library, Settings
 private enum class DesktopTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Default.Home),
     EXPLORE("Explore", Icons.Default.Explore),
     LIBRARY("Library", Icons.AutoMirrored.Filled.List),
+    DOWNLOADS("Downloads", Icons.Default.Download),
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
@@ -118,6 +126,7 @@ fun main() {
         // Native dark macOS title bar & window chrome to match Mochy pure-dark aesthetic
         System.setProperty("apple.awt.application.appearance", "NSAppearanceNameDarkAqua")
     }
+    DesktopLogger.info("App", "Starting Mochy Music Desktop on ${System.getProperty("os.name")} (${System.getProperty("os.arch")})")
     val locale = Locale.getDefault()
     YouTube.locale = YouTubeLocale(
         gl = locale.country.ifBlank { "US" },
@@ -151,6 +160,7 @@ fun main() {
 
     application {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
+        var windowVisible by remember { mutableStateOf(true) }
         var activeTab by remember { mutableStateOf(DesktopTab.HOME) }
         val detailStack = remember { mutableStateListOf<DesktopDetailTarget>() }
         val forwardStack = remember { mutableStateListOf<DesktopDetailTarget>() }
@@ -162,6 +172,60 @@ fun main() {
         var downloadModalTrack by remember { mutableStateOf<DesktopTrack?>(null) }
         var showEqModal by remember { mutableStateOf(false) }
         val searchFocus = remember { FocusRequester() }
+        val trayState = rememberTrayState()
+        val trayPlayback by playback.state.collectAsState()
+
+        // Native macOS Top Menu Bar / Windows System Tray integration
+        if (windowIconPainter != null) {
+            Tray(
+                state = trayState,
+                icon = windowIconPainter,
+                tooltip = trayPlayback.currentTrack?.let { "Mochy Music · ${it.title} — ${it.artist}" } ?: "Mochy Music",
+                onAction = {
+                    windowVisible = true
+                    windowState.isMinimized = false
+                },
+                menu = {
+                    val cur = trayPlayback.currentTrack
+                    if (cur != null) {
+                        Item(
+                            text = "${if (trayPlayback.isPlaying) "▶" else "⏸"} ${cur.title} — ${cur.artist}",
+                            onClick = {
+                                windowVisible = true
+                                windowState.isMinimized = false
+                                expandedPlayer = true
+                            },
+                        )
+                        Separator()
+                    }
+                    Item(
+                        text = if (trayPlayback.isPlaying) "Pause" else "Play",
+                        onClick = playback::togglePlayPause,
+                    )
+                    Item("Next Track", onClick = playback::skipNext)
+                    Item("Previous Track", onClick = playback::skipPrevious)
+                    Separator()
+                    Item(
+                        text = if (windowVisible) "Hide to Top Bar" else "Show Mochy Music",
+                        onClick = {
+                            windowVisible = !windowVisible
+                            if (windowVisible) windowState.isMinimized = false
+                        },
+                    )
+                    Item("Open Downloads Folder", onClick = { downloads.openDownloadsFolder() })
+                    Item("Save Device Log to Desktop", onClick = { DesktopLogger.exportToDesktop() })
+                    Separator()
+                    Item(
+                        text = "Quit Mochy Music",
+                        onClick = {
+                            DesktopLogger.info("App", "User quit Mochy Music from Top Bar / Tray")
+                            playback.shutdown()
+                            exitApplication()
+                        },
+                    )
+                },
+            )
+        }
 
         LaunchedEffect(toastMessage) {
             if (toastMessage != null) {
@@ -229,9 +293,17 @@ fun main() {
         }
 
         Window(
+            visible = windowVisible,
             onCloseRequest = {
-                playback.shutdown()
-                exitApplication()
+                if (playback.state.value.isPlaying && windowIconPainter != null) {
+                    // Minimize to macOS Top Bar / Windows System Tray while music keeps playing
+                    windowVisible = false
+                    DesktopLogger.info("App", "Window hidden to Top Bar while playing")
+                } else {
+                    DesktopLogger.info("App", "Shutting down Mochy Music Desktop")
+                    playback.shutdown()
+                    exitApplication()
+                }
             },
             title = "Mochy Music",
             icon = windowIconPainter,
@@ -306,6 +378,8 @@ fun main() {
             val playState by playback.state.collectAsState()
             val downloadingIds by downloads.downloadingIds.collectAsState()
             val downloadProgress by downloads.progress.collectAsState()
+            val activeDownloadItems by downloads.activeItems.collectAsState()
+            val failedDownloadItems by downloads.failedItems.collectAsState()
             val mlMode by mlEngine.mode.collectAsState()
 
             LaunchedEffect(activeTab) {
@@ -422,17 +496,137 @@ fun main() {
                                                 Text(
                                                     tab.label,
                                                     style = DesktopText.Item.copy(color = if (selected) Color.White else DesktopColors.TextSecondary),
+                                                    modifier = Modifier.weight(1f),
                                                 )
+                                                if (tab == DesktopTab.DOWNLOADS && activeDownloadItems.isNotEmpty()) {
+                                                    Text(
+                                                        "${activeDownloadItems.size}",
+                                                        style = DesktopText.Ledger.copy(color = Color.Black),
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .background(Color.White)
+                                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                     // Subtle vertical hairline divider
                                     Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.06f)))
 
-                                    // Main content with smooth Mochy motion transitions
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    // Main content column with integrated Top Bar + smooth Mochy transitions
+                                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                                         val topDetail = detailStack.lastOrNull()
                                         val navKey: Any = topDetail ?: activeTab
+
+                                        // Sleek integrated Top Bar: Back/Forward, breadcrumb, active downloads, quick Search & EQ
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(52.dp)
+                                                .background(DesktopColors.Background.copy(alpha = 0.72f))
+                                                .padding(horizontal = 24.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                                        .clickable(enabled = detailStack.isNotEmpty(), onClick = ::popDetail),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                                        contentDescription = "Back (⌘[)",
+                                                        tint = if (detailStack.isNotEmpty()) Color.White else DesktopColors.TextMuted.copy(alpha = 0.35f),
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                                        .clickable(enabled = forwardStack.isNotEmpty(), onClick = ::forwardDetail),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                                        contentDescription = "Forward (⌘])",
+                                                        tint = if (forwardStack.isNotEmpty()) Color.White else DesktopColors.TextMuted.copy(alpha = 0.35f),
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(6.dp))
+                                                val breadcrumb = when (topDetail) {
+                                                    is DesktopDetailTarget.Artist -> "Artist"
+                                                    is DesktopDetailTarget.Album -> topDetail.releaseHint ?: "Album"
+                                                    is DesktopDetailTarget.Playlist -> "Playlist"
+                                                    null -> activeTab.label
+                                                }
+                                                Text(breadcrumb, style = DesktopText.Section.copy(color = Color.White.copy(alpha = 0.82f)))
+                                            }
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                if (activeDownloadItems.isNotEmpty()) {
+                                                    MochyPillButton(
+                                                        text = "Downloading (${activeDownloadItems.size})",
+                                                        icon = Icons.Default.Download,
+                                                        bright = true,
+                                                        onClick = {
+                                                            detailStack.clear()
+                                                            forwardStack.clear()
+                                                            activeTab = DesktopTab.DOWNLOADS
+                                                        },
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                                        .clickable {
+                                                            detailStack.clear()
+                                                            forwardStack.clear()
+                                                            activeTab = DesktopTab.EXPLORE
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Icons.Default.Search, contentDescription = "Search (⌘F)", tint = DesktopColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (persisted.settings.eqEnabled) Color.White else DesktopColors.Surface.copy(alpha = 0.85f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                                        .clickable { showEqModal = true },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.GraphicEq,
+                                                        contentDescription = "Equalizer",
+                                                        tint = if (persisted.settings.eqEnabled) Color.Black else DesktopColors.TextSecondary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+
+                                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         AnimatedContent(
                                             targetState = navKey,
                                             transitionSpec = {
@@ -546,6 +740,29 @@ fun main() {
                                                     onOpenArtist = ::openArtist,
                                                     onOpenAlbum = { id, hint -> pushDetail(DesktopDetailTarget.Album(id, hint)) },
                                                 )
+                                                DesktopTab.DOWNLOADS -> DesktopDownloadsScreen(
+                                                    downloadedTracks = persisted.downloadedTracks,
+                                                    activeDownloads = activeDownloadItems.values.toList(),
+                                                    failedDownloads = failedDownloadItems.values.toList(),
+                                                    totalBytes = downloads.totalOfflineBytes(),
+                                                    publicFolderPath = downloads.publicMusicDir.absolutePath,
+                                                    currentTrackId = playState.currentTrack?.id,
+                                                    fileSizeProvider = downloads::trackFileSizeBytes,
+                                                    onPlayTracks = { tracks, idx -> playback.playTracks(tracks, idx, fetchRadioIfSingle = false) },
+                                                    onPlayNext = { t -> playback.playNextInQueue(t); showToast("Playing next: ${t.title}") },
+                                                    onAddToQueue = { t -> playback.addToQueue(t); showToast("Added to queue: ${t.title}") },
+                                                    onOpenArtist = ::openArtist,
+                                                    onCancelDownload = { id -> downloads.cancelDownload(id); showToast("Download cancelled") },
+                                                    onRetryFailed = { fail ->
+                                                        showToast("Retrying \"${fail.track.title}\" (${fail.format.badge})…")
+                                                        downloads.download(fail.track, fail.format) { _, msg -> showToast(msg) }
+                                                    },
+                                                    onDismissFailed = downloads::dismissFailed,
+                                                    onReDownloadFormat = { downloadModalTrack = it },
+                                                    onRevealTrack = { downloads.revealTrackFile(it) },
+                                                    onRemoveDownload = { id -> store.removeDownload(id); showToast("Removed offline file") },
+                                                    onOpenFolder = { downloads.openDownloadsFolder() },
+                                                )
                                                 DesktopTab.SETTINGS -> DesktopSettingsScreen(
                                                     settings = persisted.settings,
                                                     sleepRemainingMinutes = playState.sleepRemainingMinutes,
@@ -567,49 +784,18 @@ fun main() {
                                                         showToast(if (next) "Ambient Blur & Motion ON" else "Ambient Blur & Motion OFF")
                                                     },
                                                     onCycleSleepTimer = ::cycleSleepTimer,
+                                                    onExportDeviceLog = {
+                                                        val file = DesktopLogger.exportToDesktop()
+                                                        showToast(if (file != null) "Saved log to ${file.name}" else "Failed to export log")
+                                                    },
+                                                    onOpenLogsFolder = { DesktopLogger.openLogsFolder() },
+                                                    onClearDeviceLogs = {
+                                                        DesktopLogger.clearLogs()
+                                                        showToast("Cleared device logs")
+                                                    },
                                                 )
                                             }
                                         }
-                                        if (detailStack.isNotEmpty() || forwardStack.isNotEmpty()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(top = 18.dp, end = 24.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(CircleShape)
-                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
-                                                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                                                        .clickable(enabled = detailStack.isNotEmpty(), onClick = ::popDetail),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                                        contentDescription = "Back (⌘[)",
-                                                        tint = if (detailStack.isNotEmpty()) Color.White else DesktopColors.TextMuted.copy(alpha = 0.4f),
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(CircleShape)
-                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
-                                                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                                                        .clickable(enabled = forwardStack.isNotEmpty(), onClick = ::forwardDetail),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        Icons.AutoMirrored.Filled.ArrowForward,
-                                                        contentDescription = "Forward (⌘])",
-                                                        tint = if (forwardStack.isNotEmpty()) Color.White else DesktopColors.TextMuted.copy(alpha = 0.4f),
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                }
-                                            }
                                         }
                                     }
 
