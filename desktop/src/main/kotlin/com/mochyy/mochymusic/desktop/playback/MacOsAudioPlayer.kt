@@ -100,8 +100,17 @@ class MacOsAudioPlayer(
     override fun setRate(rate: Float) = send("RATE\t${rate.coerceIn(0.5f, 2.0f)}")
     override fun setEqualizer(enabled: Boolean, bandsDb: List<Float>) {
         val flag = if (enabled) "1" else "0"
-        val encoded = List(5) { i -> "%.2f".format(java.util.Locale.US, bandsDb.getOrElse(i) { 0f }.coerceIn(-12f, 12f)) }.joinToString(",")
+        val encoded = List(10) { i -> "%.2f".format(java.util.Locale.US, bandsDb.getOrElse(i) { 0f }.coerceIn(-12f, 12f)) }.joinToString(",")
         send("EQ\t$flag\t$encoded")
+    }
+
+    override fun setStudioFx(bass: Float, spatial: Float, reverb: Float, eightD: Boolean, loudness: Boolean) {
+        val b = "%.3f".format(java.util.Locale.US, bass.coerceIn(0f, 1f))
+        val s = "%.3f".format(java.util.Locale.US, spatial.coerceIn(0f, 1f))
+        val r = "%.3f".format(java.util.Locale.US, reverb.coerceIn(0f, 0.65f))
+        val d8 = if (eightD) "1" else "0"
+        val norm = if (loudness) "1" else "0"
+        send("FX\t$b\t$s\t$r\t$d8\t$norm")
     }
 
     @Synchronized
@@ -120,7 +129,7 @@ class MacOsAudioPlayer(
         val stream = javaClass.classLoader.getResourceAsStream("macos/mochy-audio-helper") ?: return null
         val cacheDir = File(System.getProperty("java.io.tmpdir"), "mochy-music-macos")
         cacheDir.mkdirs()
-        val outFile = File(cacheDir, "mochy-audio-helper-v6")
+        val outFile = File(cacheDir, "mochy-audio-helper-v7")
         if (!outFile.exists() || outFile.length() == 0L) {
             stream.use { input ->
                 outFile.outputStream().use { output -> input.copyTo(output) }

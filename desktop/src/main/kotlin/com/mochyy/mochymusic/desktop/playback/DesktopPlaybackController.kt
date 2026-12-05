@@ -184,7 +184,8 @@ class DesktopPlaybackController(
                 val settings = store.state.value.settings
                 audio.setVolume(_state.value.volume)
                 audio.setRate(_state.value.playbackRate)
-                audio.setEqualizer(settings.eqEnabled, settings.eqBandsDb)
+                audio.setEqualizer(settings.eqEnabled, settings.normalizedEqBands())
+                audio.setStudioFx(settings.bassBoost, settings.spatialWidth, settings.reverbMix, settings.eightDEnabled, settings.loudnessNorm)
                 audio.load(
                     url = file.absolutePath,
                     userAgent = "",
@@ -212,7 +213,8 @@ class DesktopPlaybackController(
                 val settings = store.state.value.settings
                 audio.setVolume(_state.value.volume)
                 audio.setRate(_state.value.playbackRate)
-                audio.setEqualizer(settings.eqEnabled, settings.eqBandsDb)
+                audio.setEqualizer(settings.eqEnabled, settings.normalizedEqBands())
+                audio.setStudioFx(settings.bassBoost, settings.spatialWidth, settings.reverbMix, settings.eightDEnabled, settings.loudnessNorm)
                 audio.load(
                     url = proxyUrl,
                     userAgent = "",
@@ -276,6 +278,11 @@ class DesktopPlaybackController(
     fun applyEqualizer(enabled: Boolean, bandsDb: List<Float>) {
         store.setEqualizer(enabled, bandsDb)
         audio.setEqualizer(enabled, bandsDb)
+    }
+
+    fun applyStudioFx(bass: Float, spatial: Float, reverb: Float, eightD: Boolean, loudness: Boolean) {
+        store.setStudioFx(bass, spatial, reverb, eightD, loudness)
+        audio.setStudioFx(bass, spatial, reverb, eightD, loudness)
     }
 
     fun togglePlayPause() {

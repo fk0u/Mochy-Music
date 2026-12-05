@@ -900,12 +900,16 @@ fun main() {
                         )
                     }
 
-                    // Floating Audio Lab 5-Band Equalizer modal
+                    // Floating Studio Audio Lab modal (10-Band EQ + Bass + Spatial + Reverb + 8D + Loudness)
                     if (showEqModal) {
                         MochyEqualizerModal(
-                            enabled = persisted.settings.eqEnabled,
-                            bandsDb = persisted.settings.eqBandsDb,
-                            onApply = { enabled, bands -> playback.applyEqualizer(enabled, bands) },
+                            settings = persisted.settings,
+                            spectrum = playState.spectrum,
+                            isPlaying = playState.isPlaying && !playState.isBuffering,
+                            onApplyEq = { enabled, bands -> playback.applyEqualizer(enabled, bands) },
+                            onApplyFx = { bass, spatial, reverb, eightD, loudness ->
+                                playback.applyStudioFx(bass, spatial, reverb, eightD, loudness)
+                            },
                             onDismiss = { showEqModal = false },
                         )
                     }

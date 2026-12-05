@@ -8,6 +8,7 @@ interface DesktopAudioBackend {
     fun setVolume(vol: Float)
     fun setRate(rate: Float)
     fun setEqualizer(enabled: Boolean, bandsDb: List<Float>) {}
+    fun setStudioFx(bass: Float, spatial: Float, reverb: Float, eightD: Boolean, loudness: Boolean) {}
     fun shutdown()
 }
 

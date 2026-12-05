@@ -77,8 +77,22 @@ class DesktopStore {
     }
 
     fun setEqualizer(enabled: Boolean, bandsDb: List<Float>) {
-        val clean = List(5) { idx -> bandsDb.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
+        val clean = List(10) { idx -> bandsDb.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
         update { it.copy(settings = it.settings.copy(eqEnabled = enabled, eqBandsDb = clean)) }
+    }
+
+    fun setStudioFx(bass: Float, spatial: Float, reverb: Float, eightD: Boolean, loudness: Boolean) {
+        update {
+            it.copy(
+                settings = it.settings.copy(
+                    bassBoost = bass.coerceIn(0f, 1f),
+                    spatialWidth = spatial.coerceIn(0f, 1f),
+                    reverbMix = reverb.coerceIn(0f, 0.65f),
+                    eightDEnabled = eightD,
+                    loudnessNorm = loudness,
+                ),
+            )
+        }
     }
 
     fun clearHistory() {

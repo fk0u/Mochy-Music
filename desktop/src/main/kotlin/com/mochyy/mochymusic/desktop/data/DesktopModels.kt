@@ -88,12 +88,14 @@ enum class DesktopLyricsAlignment(val label: String) {
 }
 
 enum class DesktopEqPreset(val label: String, val bandsDb: List<Float>) {
-    FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f)),
-    BASS_BOOST("Bass Boost", listOf(6.0f, 4.0f, 0.5f, 0.0f, 1.0f)),
-    VOCAL("Vocal", listOf(-1.5f, 0.5f, 3.5f, 4.0f, 1.5f)),
-    ELECTRONIC("Electronic", listOf(5.0f, 3.0f, -1.0f, 2.5f, 4.5f)),
-    ACOUSTIC("Acoustic", listOf(2.0f, 1.0f, 1.5f, 2.5f, 2.0f)),
-    LATE_NIGHT("Late Night", listOf(3.0f, 1.5f, -1.0f, -1.5f, -2.5f)),
+    FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
+    AUDIOPHILE("Audiophile", listOf(1.5f, 1.0f, 0.5f, 0.0f, -0.5f, 0.0f, 0.5f, 1.5f, 2.0f, 1.5f)),
+    BASS_BOOST("Deep Bass", listOf(6.5f, 5.5f, 4.0f, 2.0f, 0.5f, 0.0f, 0.0f, 0.5f, 1.0f, 1.0f)),
+    VOCAL("Vocal Clarity", listOf(-1.5f, -1.0f, 0.0f, 1.5f, 3.0f, 4.0f, 3.5f, 2.0f, 1.0f, 0.5f)),
+    ELECTRONIC("Electronic", listOf(5.5f, 4.5f, 2.5f, 0.0f, -1.5f, 0.5f, 2.0f, 3.5f, 4.5f, 4.0f)),
+    ACOUSTIC("Acoustic", listOf(2.0f, 1.5f, 1.0f, 1.0f, 1.5f, 1.5f, 2.0f, 2.5f, 2.0f, 1.5f)),
+    CONCERT("Concert Hall", listOf(3.0f, 2.5f, 1.5f, 0.5f, 0.0f, 0.5f, 1.5f, 2.5f, 3.5f, 3.0f)),
+    LATE_NIGHT("Late Night", listOf(3.0f, 2.5f, 1.5f, 0.5f, -0.5f, -1.0f, -1.5f, -2.0f, -2.5f, -3.0f)),
 }
 
 @Serializable
@@ -105,8 +107,18 @@ data class DesktopSettings(
     val lyricsProvider: DesktopLyricsProvider = DesktopLyricsProvider.YOULY_PLUS,
     val lyricsAlignment: DesktopLyricsAlignment = DesktopLyricsAlignment.LEFT,
     val eqEnabled: Boolean = false,
-    val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
-)
+    val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+    val bassBoost: Float = 0f,
+    val spatialWidth: Float = 0f,
+    val reverbMix: Float = 0f,
+    val eightDEnabled: Boolean = false,
+    val loudnessNorm: Boolean = false,
+) {
+    /** Pads older 5-band persisted configs cleanly to 10 ISO bands. */
+    fun normalizedEqBands(): List<Float> =
+        if (eqBandsDb.size == 10) eqBandsDb
+        else List(10) { idx -> eqBandsDb.getOrElse(idx / 2) { 0f } }
+}
 
 @Serializable
 data class DesktopPlaylist(

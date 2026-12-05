@@ -70,6 +70,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -81,6 +84,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.desktop.data.DesktopArtistRef
 import com.mochyy.mochymusic.desktop.data.DesktopEqPreset
+import com.mochyy.mochymusic.desktop.data.DesktopSettings
 import com.mochyy.mochymusic.desktop.data.DesktopTrack
 import com.mochyy.mochymusic.desktop.data.DownloadFormat
 
@@ -381,98 +385,282 @@ fun MochyHeroCarousel(
 }
 
 /**
- * Interactive 5-Band Audio Lab / Equalizer modal (60Hz / 230Hz / 910Hz / 3.6kHz / 14kHz).
- * Drives the real-time stereo biquad filter inside MochyAudioHelper.swift on macOS.
+ * Studio-Grade Mochy Audio Lab Modal (beats mobile!):
+ * - Live interactive 10-band ISO frequency response curve + live real-time FFT spectrum
+ * - 10 ISO octave sliders (31Hz..16kHz) + 8 studio presets
+ * - Real-time DSP FX: Sub-Bass Shelf Boost, M/S Spatial Stereo Widener, Schroeder Studio Reverb,
+ *   8D Orbital Binaural Audio, and RMS Loudness Normalization.
  */
 @Composable
 fun MochyEqualizerModal(
-    enabled: Boolean,
-    bandsDb: List<Float>,
-    onApply: (Boolean, List<Float>) -> Unit,
+    settings: DesktopSettings,
+    spectrum: List<Float>,
+    isPlaying: Boolean,
+    onApplyEq: (Boolean, List<Float>) -> Unit,
+    onApplyFx: (bass: Float, spatial: Float, reverb: Float, eightD: Boolean, loudness: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val labels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
-    val safeBands = List(5) { idx -> bandsDb.getOrElse(idx) { 0f } }
+    val labels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    val bands = settings.normalizedEqBands()
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = 10-Band EQ, 1 = Studio FX
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.70f))
+            .background(Color.Black.copy(alpha = 0.74f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .width(540.dp)
+                .width(680.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(DesktopColors.Surface)
-                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
                 .clickable(enabled = false) {}
                 .padding(26.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
                     Column {
-                        Text("Audio Lab · Equalizer", style = DesktopText.Title)
-                        Text("Real-time 5-band stereo biquad DSP", style = DesktopText.Sub)
+                        Text("Mochy Audio Lab", style = DesktopText.Title)
+                        Text("64-bit Stereo DSP · 10-Band EQ · Spatial · Reverb · 8D · Limiter", style = DesktopText.Sub)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MochyPillButton(
-                        text = if (enabled) "EQ ON" else "EQ OFF",
-                        bright = enabled,
-                        onClick = { onApply(!enabled, safeBands) },
+                        text = if (settings.eqEnabled) "EQ ON" else "EQ OFF",
+                        bright = settings.eqEnabled,
+                        onClick = { onApplyEq(!settings.eqEnabled, bands) },
                     )
                     MochyPillButton(text = "Close", icon = Icons.Default.Close, onClick = onDismiss)
                 }
             }
 
-            // Presets row
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(DesktopEqPreset.entries, key = { it.name }) { preset ->
-                    val matches = safeBands.indices.all { i -> kotlin.math.abs(safeBands[i] - preset.bandsDb[i]) < 0.25f }
-                    MochyPillButton(
-                        text = preset.label,
-                        bright = enabled && matches,
-                        onClick = { onApply(true, preset.bandsDb) },
-                    )
+            // Tab switcher + Live real-time FFT preview
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MochyPillButton(text = "10-Band EQ", bright = activeTab == 0, onClick = { activeTab = 0 })
+                    MochyPillButton(text = "Studio FX", bright = activeTab == 1, onClick = { activeTab = 1 })
                 }
+                MochyAudioVisualizer(
+                    isPlaying = isPlaying,
+                    spectrum = spectrum,
+                    barCount = 20,
+                    maxHeight = 20.dp,
+                )
             }
 
-            // 5 interactive frequency band sliders
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                labels.forEachIndexed { idx, freq ->
-                    val db = safeBands[idx]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(freq, style = DesktopText.Ledger.copy(color = Color.White), modifier = Modifier.width(58.dp))
-                        Slider(
-                            value = db,
-                            valueRange = -12f..12f,
-                            onValueChange = { nextDb ->
-                                val updated = safeBands.toMutableList().apply { this[idx] = nextDb }
-                                onApply(true, updated)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                            ),
+            if (activeTab == 0) {
+                // Live Frequency Response Curve Canvas (Mochy EqGraphEditor parity)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(108.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val midY = h * 0.5f
+                        // Center 0 dB hairline
+                        drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, midY), Offset(w, midY), strokeWidth = 1f)
+                        val pts = bands.mapIndexed { idx, db ->
+                            val x = (idx.toFloat() / (bands.size - 1)) * w
+                            val effectiveDb = if (settings.eqEnabled) db else 0f
+                            val y = midY - (effectiveDb / 12f) * (h * 0.44f)
+                            Offset(x, y)
+                        }
+                        val curve = Path().apply {
+                            moveTo(pts.first().x, pts.first().y)
+                            for (i in 0 until pts.lastIndex) {
+                                val p0 = pts[i]
+                                val p1 = pts[i + 1]
+                                val cx = (p0.x + p1.x) * 0.5f
+                                cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+                            }
+                        }
+                        drawPath(
+                            path = curve,
+                            color = if (settings.eqEnabled) Color.White else Color.White.copy(alpha = 0.35f),
+                            style = Stroke(width = 3f, cap = StrokeCap.Round),
                         )
-                        Text(
-                            "%+.1f dB".format(db),
-                            style = DesktopText.Ledger.copy(color = if (kotlin.math.abs(db) > 0.2f) Color.White else DesktopColors.TextMuted),
-                            modifier = Modifier.width(56.dp),
+                        pts.forEach { p ->
+                            drawCircle(Color.White, radius = 4f, center = p)
+                        }
+                    }
+                }
+
+                // 8 Studio Presets
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(DesktopEqPreset.entries, key = { it.name }) { preset ->
+                        val matches = bands.indices.all { i -> kotlin.math.abs(bands[i] - preset.bandsDb[i]) < 0.25f }
+                        MochyPillButton(
+                            text = preset.label,
+                            bright = settings.eqEnabled && matches,
+                            onClick = { onApplyEq(true, preset.bandsDb) },
+                        )
+                    }
+                }
+
+                // 10 ISO Band Sliders (2 clean columns of 5)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    for (col in 0..1) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (row in 0..4) {
+                                val idx = col * 5 + row
+                                val db = bands[idx]
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("${labels[idx]}Hz", style = DesktopText.Ledger.copy(color = Color.White), modifier = Modifier.width(44.dp))
+                                    Slider(
+                                        value = db,
+                                        valueRange = -12f..12f,
+                                        onValueChange = { nextDb ->
+                                            val updated = bands.toMutableList().apply { this[idx] = nextDb }
+                                            onApplyEq(true, updated)
+                                        },
+                                        modifier = Modifier.weight(1f).height(26.dp),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = Color.White,
+                                            activeTrackColor = Color.White,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                        ),
+                                    )
+                                    Text(
+                                        "%+.1f".format(db),
+                                        style = DesktopText.Ledger.copy(color = if (kotlin.math.abs(db) > 0.2f) Color.White else DesktopColors.TextMuted),
+                                        modifier = Modifier.width(36.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Studio FX Cards: Sub-Bass Shelf, Spatial Soundstage, Studio Reverb, 8D Orbital, Loudness Norm
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Slider FX cards
+                    listOf(
+                        Triple("Sub-Bass Boost (85 Hz Shelf)", settings.bassBoost, 1.0f),
+                        Triple("Spatial Soundstage (M/S Widener)", settings.spatialWidth, 1.0f),
+                        Triple("Studio Reverb (Schroeder Hall)", settings.reverbMix, 0.60f),
+                    ).forEachIndexed { fxIdx, (title, value, maxVal) ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(DesktopColors.Card)
+                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(title, style = DesktopText.Item)
+                                Text("${((value / maxVal) * 100f).toInt()}%", style = DesktopText.Ledger.copy(color = Color.White))
+                            }
+                            Slider(
+                                value = value,
+                                valueRange = 0f..maxVal,
+                                onValueChange = { v ->
+                                    onApplyFx(
+                                        if (fxIdx == 0) v else settings.bassBoost,
+                                        if (fxIdx == 1) v else settings.spatialWidth,
+                                        if (fxIdx == 2) v else settings.reverbMix,
+                                        settings.eightDEnabled,
+                                        settings.loudnessNorm,
+                                    )
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                ),
+                            )
+                        }
+                    }
+
+                    // Toggle FX cards: 8D Orbital Audio & Loudness Normalization
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(DesktopColors.Card)
+                                .border(1.dp, Color.White.copy(alpha = if (settings.eightDEnabled) 0.35f else 0.08f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onApplyFx(settings.bassBoost, settings.spatialWidth, settings.reverbMix, !settings.eightDEnabled, settings.loudnessNorm)
+                                }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("8D Orbital Audio", style = DesktopText.Item)
+                                Text("Binaural 360° orbit", style = DesktopText.Sub)
+                            }
+                            Text(
+                                if (settings.eightDEnabled) "ON" else "OFF",
+                                style = DesktopText.Ledger.copy(color = if (settings.eightDEnabled) Color.Black else Color.White),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (settings.eightDEnabled) Color.White else Color.White.copy(alpha = 0.14f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(DesktopColors.Card)
+                                .border(1.dp, Color.White.copy(alpha = if (settings.loudnessNorm) 0.35f else 0.08f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onApplyFx(settings.bassBoost, settings.spatialWidth, settings.reverbMix, settings.eightDEnabled, !settings.loudnessNorm)
+                                }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Loudness Norm", style = DesktopText.Item)
+                                Text("RMS auto-leveling", style = DesktopText.Sub)
+                            }
+                            Text(
+                                if (settings.loudnessNorm) "ON" else "OFF",
+                                style = DesktopText.Ledger.copy(color = if (settings.loudnessNorm) Color.Black else Color.White),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (settings.loudnessNorm) Color.White else Color.White.copy(alpha = 0.14f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    // Reset All FX button
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        MochyPillButton(
+                            text = "Reset All DSP",
+                            onClick = {
+                                onApplyEq(false, DesktopEqPreset.FLAT.bandsDb)
+                                onApplyFx(0f, 0f, 0f, false, false)
+                            },
                         )
                     }
                 }
