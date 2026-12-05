@@ -126,6 +126,8 @@ data class DesktopPersistedState(
     val followedArtists: List<DesktopSavedArtist> = emptyList(),
     val savedAlbums: List<DesktopSavedAlbum> = emptyList(),
     val playCounts: Map<String, Int> = emptyMap(),
+    val lastQueue: List<DesktopTrack> = emptyList(),
+    val lastQueueIndex: Int = -1,
 )
 
 data class LyricWord(

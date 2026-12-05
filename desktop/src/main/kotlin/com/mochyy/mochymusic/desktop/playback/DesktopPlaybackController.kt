@@ -98,10 +98,28 @@ class DesktopPlaybackController(
         },
     )
 
+    private var restoredUnloaded = false
+
+    fun restoreSession(queue: List<DesktopTrack>, index: Int) {
+        if (queue.isEmpty() || index !in queue.indices || _state.value.currentTrack != null) return
+        val track = queue[index]
+        restoredUnloaded = true
+        _state.value = _state.value.copy(
+            currentTrack = track,
+            queue = queue,
+            currentIndex = index,
+            durationMs = track.durationSec * 1000L,
+            sonicTag = mlEngine.getSonicTag(track.id),
+        )
+        loadLyrics(track)
+    }
+
     fun playTracks(tracks: List<DesktopTrack>, startIndex: Int = 0, fetchRadioIfSingle: Boolean = true) {
         if (tracks.isEmpty()) return
+        restoredUnloaded = false
         val idx = startIndex.coerceIn(0, tracks.lastIndex)
         _state.value = _state.value.copy(queue = tracks, currentIndex = idx, error = null)
+        store.savePlaybackSession(tracks, idx)
         loadAndPlay(idx)
 
         if (fetchRadioIfSingle && tracks.size == 1) {
@@ -129,7 +147,9 @@ class DesktopPlaybackController(
 
     fun playQueueIndex(index: Int) {
         if (index !in _state.value.queue.indices) return
+        restoredUnloaded = false
         _state.value = _state.value.copy(currentIndex = index, error = null)
+        store.savePlaybackSession(_state.value.queue, index)
         loadAndPlay(index)
     }
 
@@ -257,6 +277,11 @@ class DesktopPlaybackController(
     fun togglePlayPause() {
         val cur = _state.value
         if (cur.currentTrack == null) return
+        if (restoredUnloaded && cur.currentIndex in cur.queue.indices) {
+            restoredUnloaded = false
+            loadAndPlay(cur.currentIndex)
+            return
+        }
         if (cur.isPlaying) {
             audio.pause()
             _state.value = cur.copy(isPlaying = false)
@@ -391,6 +416,8 @@ class DesktopPlaybackController(
         prefetchJob?.cancel()
         lyricsJob?.cancel()
         sleepJob?.cancel()
+        runCatching { store.savePlaybackSession(_state.value.queue, _state.value.currentIndex) }
+        runCatching { store.saveMlSnapshot(mlEngine.exportSnapshot()) }
         audio.shutdown()
         localProxy.stop()
     }

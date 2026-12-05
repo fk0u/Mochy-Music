@@ -11,7 +11,27 @@ import com.mochyy.mochymusic.desktop.data.DesktopTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 import java.util.concurrent.ConcurrentHashMap
+
+@Serializable
+data class PersistedSonicProfile(
+    val embedding: List<Float>,
+    val sonicTag: String,
+    val energy: Float,
+    val bassRatio: Float,
+    val brightness: Float,
+)
+
+@Serializable
+data class DesktopMlSnapshot(
+    val mfUserVector: List<Float> = emptyList(),
+    val banditDiagA: List<Float> = emptyList(),
+    val banditBVec: List<Float> = emptyList(),
+    val banditArmPulls: Map<String, Int> = emptyMap(),
+    val banditTotalPulls: Int = 1,
+    val cnnProfiles: Map<String, PersistedSonicProfile> = emptyMap(),
+)
 
 data class RankedRecommendation(
     val track: DesktopTrack,
@@ -37,6 +57,48 @@ class MochyRecommendationEngine {
 
     fun setExplorationMode(next: ExplorationMode) {
         _mode.value = next
+    }
+
+    fun exportSnapshot(): DesktopMlSnapshot {
+        val (diagA, bVec, pullsPair) = bartBandit.exportState()
+        val cnnMap = spectralCnn.exportProfiles(limit = 200).mapValues { (_, p) ->
+            PersistedSonicProfile(
+                embedding = p.embedding.toList(),
+                sonicTag = p.sonicTag,
+                energy = p.energy,
+                bassRatio = p.bassRatio,
+                brightness = p.brightness,
+            )
+        }
+        return DesktopMlSnapshot(
+            mfUserVector = mfModel.exportUserVector(),
+            banditDiagA = diagA,
+            banditBVec = bVec,
+            banditArmPulls = pullsPair.first,
+            banditTotalPulls = pullsPair.second,
+            cnnProfiles = cnnMap,
+        )
+    }
+
+    fun restoreSnapshot(snapshot: DesktopMlSnapshot) {
+        mfModel.restoreUserVector(snapshot.mfUserVector)
+        bartBandit.restoreState(
+            savedA = snapshot.banditDiagA,
+            savedB = snapshot.banditBVec,
+            savedPulls = snapshot.banditArmPulls,
+            savedTotal = snapshot.banditTotalPulls,
+        )
+        spectralCnn.restoreProfiles(
+            snapshot.cnnProfiles.mapValues { (_, p) ->
+                AudioCnnProfile(
+                    embedding = p.embedding.toFloatArray(),
+                    sonicTag = p.sonicTag,
+                    energy = p.energy,
+                    bassRatio = p.bassRatio,
+                    brightness = p.brightness,
+                )
+            },
+        )
     }
 
     /** Bootstraps MF latent space, GNN graph, and BaRT priors from persisted user library & history. */

@@ -332,67 +332,6 @@ fun DesktopMediaCard(
 }
 
 @Composable
-fun MochyHeroBanner(
-    track: DesktopTrack,
-    label: String = "PICKED FOR YOU",
-    onOpenArtist: ((DesktopArtistRef) -> Unit)? = null,
-    onPlay: () -> Unit,
-) {
-    var heroAccent by remember(track.id) { mutableStateOf(Color(0xFF2D2D35)) }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(216.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.horizontalGradient(
-                    0f to heroAccent.copy(alpha = 0.34f),
-                    0.55f to DesktopColors.Surface,
-                    1f to DesktopColors.Card,
-                ),
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
-            .padding(26.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            DesktopArtwork(
-                url = track.thumbnailUrl,
-                size = 160.dp,
-                shape = RoundedCornerShape(18.dp),
-                onAccentLoaded = { heroAccent = it },
-                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
-            )
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(label, style = DesktopText.Ledger.copy(color = Color.White.copy(alpha = 0.72f)))
-                Spacer(Modifier.height(6.dp))
-                Text(track.title, style = DesktopText.Hero, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                ClickableArtistLinks(
-                    artists = track.resolvedArtists(),
-                    fallbackText = track.artist,
-                    style = DesktopText.Section,
-                    onOpenArtist = onOpenArtist,
-                )
-                Spacer(Modifier.height(16.dp))
-                MochyPillButton(
-                    text = "Play Now",
-                    icon = Icons.Default.PlayArrow,
-                    bright = true,
-                    onClick = onPlay,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun MochyTrackRow(
     index: Int,
     title: String,

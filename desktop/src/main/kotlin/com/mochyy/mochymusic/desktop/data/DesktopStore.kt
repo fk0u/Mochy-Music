@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.desktop.data
 
+import com.mochyy.mochymusic.desktop.ml.DesktopMlSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,7 @@ class DesktopStore {
     }
 
     private val stateFile = File(dataDir, "state.json")
+    private val mlStateFile = File(dataDir, "ml_state.json")
     val downloadsDir: File = File(dataDir, "downloads").apply { mkdirs() }
 
     private val _state = MutableStateFlow(loadInitial())
@@ -202,5 +204,30 @@ class DesktopStore {
             cur.copy(savedAlbums = updated)
         }
         return nowSaved
+    }
+
+    fun savePlaybackSession(queue: List<DesktopTrack>, index: Int) {
+        update { cur ->
+            cur.copy(
+                lastQueue = queue.take(40),
+                lastQueueIndex = index.coerceIn(-1, (queue.take(40).size - 1).coerceAtLeast(-1)),
+            )
+        }
+    }
+
+    @Synchronized
+    fun saveMlSnapshot(snapshot: DesktopMlSnapshot) {
+        runCatching {
+            val tmp = File(dataDir, "ml_state.json.tmp")
+            tmp.writeText(json.encodeToString(snapshot))
+            tmp.renameTo(mlStateFile)
+        }
+    }
+
+    fun loadMlSnapshot(): DesktopMlSnapshot? {
+        if (!mlStateFile.exists()) return null
+        return runCatching {
+            json.decodeFromString<DesktopMlSnapshot>(mlStateFile.readText())
+        }.getOrNull()
     }
 }

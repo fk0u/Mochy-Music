@@ -82,7 +82,7 @@ class WindowsAudioPlayer(
     }
 
     override fun load(url: String, userAgent: String, title: String, artist: String, durationSec: Int, artworkUrl: String) {
-        send("LOAD\t$url")
+        send("LOAD\t$url\t$durationSec")
     }
 
     override fun play() = send("PLAY")
@@ -105,7 +105,7 @@ class WindowsAudioPlayer(
 
     private fun writeHelperScript(): File {
         val dir = File(System.getProperty("java.io.tmpdir"), "mochy-music-windows").apply { mkdirs() }
-        val file = File(dir, "mochy-audio-helper-v1.ps1")
+        val file = File(dir, "mochy-audio-helper-v2.ps1")
         if (!file.exists()) {
             file.writeText(
                 $$"""
@@ -116,12 +116,15 @@ class WindowsAudioPlayer(
                 $isPlaying = $false
                 $ended = $false
                 $rate = 1.0
+                $authDurMs = 0
 
                 $player.Add_MediaEnded({
-                    $script:isPlaying = $false
-                    $script:ended = $true
-                    [Console]::Out.WriteLine("EVENT:ENDED")
-                    [Console]::Out.Flush()
+                    if (-not $script:ended) {
+                        $script:isPlaying = $false
+                        $script:ended = $true
+                        [Console]::Out.WriteLine("EVENT:ENDED")
+                        [Console]::Out.Flush()
+                    }
                 })
 
                 $player.Add_MediaFailed({
@@ -149,7 +152,9 @@ class WindowsAudioPlayer(
                     $cmd = $null
                     while ($queue.TryDequeue([ref]$cmd)) {
                         if ($cmd.StartsWith("LOAD`t")) {
-                            $url = $cmd.Substring(5)
+                            $parts = $cmd.Split("`t")
+                            $url = $parts[1]
+                            $script:authDurMs = if ($parts.Length -ge 3) { ([int64]$parts[2]) * 1000 } else { 0 }
                             $script:ended = $false
                             try {
                                 $uri = New-Object System.Uri($url)
@@ -162,6 +167,7 @@ class WindowsAudioPlayer(
                                 [Console]::Out.Flush()
                             }
                         } elseif ($cmd -eq "PLAY") {
+                            $script:ended = $false
                             $player.Play()
                             $player.SpeedRatio = $script:rate
                             $script:isPlaying = $true
@@ -169,6 +175,7 @@ class WindowsAudioPlayer(
                             $player.Pause()
                             $script:isPlaying = $false
                         } elseif ($cmd.StartsWith("SEEK`t")) {
+                            $script:ended = $false
                             $ms = [double]$cmd.Substring(5)
                             $player.Position = [TimeSpan]::FromMilliseconds($ms)
                         } elseif ($cmd.StartsWith("VOLUME`t")) {
@@ -187,11 +194,20 @@ class WindowsAudioPlayer(
                     $script:tickCount++
                     if ($script:tickCount % 2 -eq 0 -and $player.Source -ne $null) {
                         $posMs = [int64]$player.Position.TotalMilliseconds
-                        $durMs = if ($player.NaturalDuration.HasTimeSpan) { [int64]$player.NaturalDuration.TimeSpan.TotalMilliseconds } else { 0 }
+                        $natMs = if ($player.NaturalDuration.HasTimeSpan) { [int64]$player.NaturalDuration.TimeSpan.TotalMilliseconds } else { 0 }
+                        $durMs = if ($script:authDurMs -gt 0) { $script:authDurMs } else { $natMs }
                         $pFlag = if ($script:isPlaying) { 1 } else { 0 }
                         $bFlag = if ($player.IsBuffering) { 1 } else { 0 }
                         [Console]::Out.WriteLine("STATE:${pFlag}:${bFlag}:${posMs}:${durMs}")
                         [Console]::Out.Flush()
+
+                        if (-not $script:ended -and $script:authDurMs -gt 5000 -and $natMs -gt ($script:authDurMs * 1.35) -and $posMs -ge ($script:authDurMs + 600)) {
+                            $script:ended = $true
+                            $script:isPlaying = $false
+                            $player.Pause()
+                            [Console]::Out.WriteLine("EVENT:ENDED")
+                            [Console]::Out.Flush()
+                        }
                     }
                 })
 

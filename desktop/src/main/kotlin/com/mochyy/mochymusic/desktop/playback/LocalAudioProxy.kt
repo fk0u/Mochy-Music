@@ -77,7 +77,7 @@ class LocalAudioProxy(private val okHttp: OkHttpClient) {
                 } else {
                     val lengthArg = if (contentLen != null && contentLen >= 0L) contentLen else 0L
                     exchange.sendResponseHeaders(resp.code, lengthArg)
-                    resp.body?.byteStream()?.use { input ->
+                    resp.body.byteStream().use { input ->
                         exchange.responseBody.use { output ->
                             val buf = ByteArray(16 * 1024)
                             while (true) {

@@ -149,6 +149,17 @@ class AudioSpectralCnn {
     @Synchronized
     fun getProfile(trackId: String): AudioCnnProfile? = profiles[trackId]
 
+    @Synchronized
+    fun exportProfiles(limit: Int = 200): Map<String, AudioCnnProfile> =
+        profiles.entries.take(limit).associate { it.key to it.value }
+
+    @Synchronized
+    fun restoreProfiles(saved: Map<String, AudioCnnProfile>) {
+        saved.forEach { (id, prof) ->
+            if (prof.embedding.size == EMBED_DIM) profiles[id] = prof
+        }
+    }
+
     /** Computes acoustic cosine similarity between a candidate track and the user's recently heard CNN profiles. */
     @Synchronized
     fun acousticAffinity(candidateId: String, recentTrackIds: List<String>): Float {

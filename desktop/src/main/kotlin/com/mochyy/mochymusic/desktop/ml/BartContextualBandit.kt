@@ -77,4 +77,21 @@ class BartContextualBandit {
         armPulls[trackId] = (armPulls[trackId] ?: 0) + 1
         totalPulls++
     }
+
+    @Synchronized
+    fun exportState(): Triple<List<Float>, List<Float>, Pair<Map<String, Int>, Int>> =
+        Triple(diagA.toList(), bVec.toList(), armPulls.toMap() to totalPulls)
+
+    @Synchronized
+    fun restoreState(savedA: List<Float>, savedB: List<Float>, savedPulls: Map<String, Int>, savedTotal: Int) {
+        if (savedA.size == dim && savedB.size == dim) {
+            for (i in 0 until dim) {
+                diagA[i] = savedA[i].coerceAtLeast(0.5f)
+                bVec[i] = savedB[i]
+            }
+        }
+        armPulls.clear()
+        armPulls.putAll(savedPulls)
+        totalPulls = savedTotal.coerceAtLeast(1)
+    }
 }

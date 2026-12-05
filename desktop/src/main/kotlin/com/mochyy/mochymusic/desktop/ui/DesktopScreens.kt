@@ -303,8 +303,31 @@ fun DesktopLibraryScreen(
     onOpenAlbum: (String, String?) -> Unit,
 ) {
     var tab by remember { mutableStateOf(LibraryTab.LIKED) }
+    var filterQuery by remember { mutableStateOf("") }
     var newPlaylistName by remember { mutableStateOf("") }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+
+    val cleanFilter = filterQuery.trim()
+    val filteredLiked = remember(likedTracks, cleanFilter) {
+        if (cleanFilter.isEmpty()) likedTracks
+        else likedTracks.filter { it.title.contains(cleanFilter, true) || it.artist.contains(cleanFilter, true) }
+    }
+    val filteredDownloads = remember(downloadedTracks, cleanFilter) {
+        if (cleanFilter.isEmpty()) downloadedTracks
+        else downloadedTracks.filter { it.title.contains(cleanFilter, true) || it.artist.contains(cleanFilter, true) }
+    }
+    val filteredRecent = remember(recentTracks, cleanFilter) {
+        if (cleanFilter.isEmpty()) recentTracks
+        else recentTracks.filter { it.title.contains(cleanFilter, true) || it.artist.contains(cleanFilter, true) }
+    }
+    val filteredArtists = remember(followedArtists, cleanFilter) {
+        if (cleanFilter.isEmpty()) followedArtists
+        else followedArtists.filter { it.name.contains(cleanFilter, true) }
+    }
+    val filteredAlbums = remember(savedAlbums, cleanFilter) {
+        if (cleanFilter.isEmpty()) savedAlbums
+        else savedAlbums.filter { it.title.contains(cleanFilter, true) || it.artistName.contains(cleanFilter, true) }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -330,25 +353,50 @@ fun DesktopLibraryScreen(
                 Text("${downloadedTracks.size} OFFLINE", style = DesktopText.Ledger)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LibraryTab.entries.forEach { t ->
-                MochyPillButton(text = t.label, bright = tab == t, onClick = { tab = t; selectedPlaylistId = null })
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LibraryTab.entries.forEach { t ->
+                    MochyPillButton(text = t.label, bright = tab == t, onClick = { tab = t; selectedPlaylistId = null })
+                }
+            }
+            if (tab != LibraryTab.RECAP) {
+                BasicTextField(
+                    value = filterQuery,
+                    onValueChange = { filterQuery = it },
+                    singleLine = true,
+                    textStyle = DesktopText.Sub.copy(color = Color.White),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier
+                        .width(210.dp)
+                        .clip(CircleShape)
+                        .background(DesktopColors.Pill)
+                        .border(1.dp, DesktopColors.PillEdge, CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    decorationBox = { inner ->
+                        if (filterQuery.isEmpty()) Text("Filter library…", style = DesktopText.Sub)
+                        inner()
+                    },
+                )
             }
         }
 
         when (tab) {
             LibraryTab.DOWNLOADS -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${downloadedTracks.size} OFFLINE TRACKS", style = DesktopText.Ledger)
-                    if (downloadedTracks.isNotEmpty()) {
-                        MochyPillButton(text = "Play All", icon = Icons.Default.PlayArrow, bright = true, onClick = { onPlayTracks(downloadedTracks, 0) })
+                    Text("${filteredDownloads.size} OFFLINE TRACKS", style = DesktopText.Ledger)
+                    if (filteredDownloads.isNotEmpty()) {
+                        MochyPillButton(text = "Play All", icon = Icons.Default.PlayArrow, bright = true, onClick = { onPlayTracks(filteredDownloads, 0) })
                     }
                 }
-                if (downloadedTracks.isEmpty()) {
-                    Text("Open Now Playing (⌘E) and click Download to save songs for offline macOS playback.", style = DesktopText.Sub)
+                if (filteredDownloads.isEmpty()) {
+                    Text("Open Now Playing (⌘E) and click Download to save songs for offline playback.", style = DesktopText.Sub)
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        itemsIndexed(downloadedTracks, key = { _, t -> t.id }) { idx, track ->
+                        itemsIndexed(filteredDownloads, key = { _, t -> t.id }) { idx, track ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     MochyTrackRow(
@@ -362,7 +410,7 @@ fun DesktopLibraryScreen(
                                         onOpenArtist = onOpenArtist,
                                         onPlayNext = { onPlayNext(track) },
                                         onAddToQueue = { onAddToQueue(track) },
-                                        onClick = { onPlayTracks(downloadedTracks, idx) },
+                                        onClick = { onPlayTracks(filteredDownloads, idx) },
                                     )
                                 }
                                 IconButton(onClick = { onRemoveDownload(track.id) }) {
@@ -374,11 +422,11 @@ fun DesktopLibraryScreen(
                 }
             }
             LibraryTab.ARTISTS -> {
-                if (followedArtists.isEmpty()) {
+                if (filteredArtists.isEmpty()) {
                     Text("Open any artist page and click Follow to save your favorite artists here.", style = DesktopText.Sub)
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        val rows = followedArtists.chunked(5)
+                        val rows = filteredArtists.chunked(5)
                         items(rows.size, key = { "art_row_$it" }) { rIdx ->
                             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                 rows[rIdx].forEach { artist ->
@@ -396,11 +444,11 @@ fun DesktopLibraryScreen(
                 }
             }
             LibraryTab.ALBUMS -> {
-                if (savedAlbums.isEmpty()) {
+                if (filteredAlbums.isEmpty()) {
                     Text("Open any Album, EP, or Single page and click Save to build your collection.", style = DesktopText.Sub)
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        val rows = savedAlbums.chunked(5)
+                        val rows = filteredAlbums.chunked(5)
                         items(rows.size, key = { "alb_row_$it" }) { rIdx ->
                             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                 rows[rIdx].forEach { alb ->
@@ -420,17 +468,17 @@ fun DesktopLibraryScreen(
             }
             LibraryTab.LIKED -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${likedTracks.size} SONGS", style = DesktopText.Ledger)
-                    if (likedTracks.isNotEmpty()) {
-                        MochyPillButton(text = "Play All", icon = Icons.Default.PlayArrow, bright = true, onClick = { onPlayTracks(likedTracks, 0) })
-                        MochyPillButton(text = "Shuffle", icon = Icons.Default.Shuffle, onClick = { onPlayTracks(likedTracks.shuffled(), 0) })
+                    Text("${filteredLiked.size} SONGS", style = DesktopText.Ledger)
+                    if (filteredLiked.isNotEmpty()) {
+                        MochyPillButton(text = "Play All", icon = Icons.Default.PlayArrow, bright = true, onClick = { onPlayTracks(filteredLiked, 0) })
+                        MochyPillButton(text = "Shuffle", icon = Icons.Default.Shuffle, onClick = { onPlayTracks(filteredLiked.shuffled(), 0) })
                     }
                 }
-                if (likedTracks.isEmpty()) {
+                if (filteredLiked.isEmpty()) {
                     Text("Click the heart icon in the player bar to save songs here.", style = DesktopText.Sub)
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        itemsIndexed(likedTracks, key = { _, t -> t.id }) { idx, track ->
+                        itemsIndexed(filteredLiked, key = { _, t -> t.id }) { idx, track ->
                             MochyTrackRow(
                                 index = idx,
                                 title = track.title,
@@ -442,7 +490,7 @@ fun DesktopLibraryScreen(
                                 onOpenArtist = onOpenArtist,
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
-                                onClick = { onPlayTracks(likedTracks, idx) },
+                                onClick = { onPlayTracks(filteredLiked, idx) },
                             )
                         }
                     }
@@ -450,16 +498,16 @@ fun DesktopLibraryScreen(
             }
             LibraryTab.RECENT -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${recentTracks.size} RECENTLY PLAYED", style = DesktopText.Ledger)
+                    Text("${filteredRecent.size} RECENTLY PLAYED", style = DesktopText.Ledger)
                     if (recentTracks.isNotEmpty()) {
                         MochyPillButton(text = "Clear History", icon = Icons.Default.Delete, onClick = onClearHistory)
                     }
                 }
-                if (recentTracks.isEmpty()) {
+                if (filteredRecent.isEmpty()) {
                     Text("Songs you play will appear here.", style = DesktopText.Sub)
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        itemsIndexed(recentTracks, key = { _, t -> t.id }) { idx, track ->
+                        itemsIndexed(filteredRecent, key = { _, t -> t.id }) { idx, track ->
                             MochyTrackRow(
                                 index = idx,
                                 title = track.title,
@@ -471,7 +519,7 @@ fun DesktopLibraryScreen(
                                 onOpenArtist = onOpenArtist,
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
-                                onClick = { onPlayTracks(recentTracks, idx) },
+                                onClick = { onPlayTracks(filteredRecent, idx) },
                             )
                         }
                     }

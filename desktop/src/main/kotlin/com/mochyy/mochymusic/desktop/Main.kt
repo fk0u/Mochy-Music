@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
@@ -131,8 +133,13 @@ fun main() {
     }
 
     val store = DesktopStore()
-    val mlEngine = MochyRecommendationEngine().apply { bootstrap(store.state.value) }
-    val playback = DesktopPlaybackController(store, appScope, mlEngine)
+    val mlEngine = MochyRecommendationEngine().apply {
+        store.loadMlSnapshot()?.let { restoreSnapshot(it) }
+        bootstrap(store.state.value)
+    }
+    val playback = DesktopPlaybackController(store, appScope, mlEngine).apply {
+        restoreSession(store.state.value.lastQueue, store.state.value.lastQueueIndex)
+    }
     val downloads = DesktopDownloadManager(store, appScope)
     Runtime.getRuntime().addShutdownHook(Thread { playback.shutdown() })
 
@@ -146,6 +153,7 @@ fun main() {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
         var activeTab by remember { mutableStateOf(DesktopTab.HOME) }
         val detailStack = remember { mutableStateListOf<DesktopDetailTarget>() }
+        val forwardStack = remember { mutableStateListOf<DesktopDetailTarget>() }
         var drawerMode by remember { mutableStateOf(RightDrawerMode.NONE) }
         var expandedPlayer by remember { mutableStateOf(false) }
         var artworkPalette by remember { mutableStateOf(ArtworkGlowPalette()) }
@@ -168,11 +176,22 @@ fun main() {
 
         fun pushDetail(target: DesktopDetailTarget) {
             expandedPlayer = false
+            forwardStack.clear()
             detailStack.add(target)
         }
 
         fun popDetail() {
-            if (detailStack.isNotEmpty()) detailStack.removeAt(detailStack.lastIndex)
+            if (detailStack.isNotEmpty()) {
+                val popped = detailStack.removeAt(detailStack.lastIndex)
+                forwardStack.add(popped)
+            }
+        }
+
+        fun forwardDetail() {
+            if (forwardStack.isNotEmpty()) {
+                val next = forwardStack.removeAt(forwardStack.lastIndex)
+                detailStack.add(next)
+            }
         }
 
         fun openArtist(ref: DesktopArtistRef) {
@@ -237,6 +256,14 @@ fun main() {
                         expandedPlayer = false
                         true
                     }
+                    mod && event.key == Key.LeftBracket -> {
+                        popDetail()
+                        true
+                    }
+                    mod && event.key == Key.RightBracket -> {
+                        forwardDetail()
+                        true
+                    }
                     mod && event.key == Key.F -> {
                         expandedPlayer = false
                         detailStack.clear()
@@ -278,6 +305,7 @@ fun main() {
             val persisted by store.state.collectAsState()
             val playState by playback.state.collectAsState()
             val downloadingIds by downloads.downloadingIds.collectAsState()
+            val downloadProgress by downloads.progress.collectAsState()
             val mlMode by mlEngine.mode.collectAsState()
 
             LaunchedEffect(activeTab) {
@@ -312,6 +340,7 @@ fun main() {
                                 isLiked = persisted.likedTracks.any { it.id == cur.id },
                                 isDownloaded = persisted.downloadedTracks.any { it.id == cur.id },
                                 isDownloading = cur.id in downloadingIds,
+                                downloadProgress = downloadProgress[cur.id],
                                 onClose = { expandedPlayer = false },
                                 onTogglePlayPause = playback::togglePlayPause,
                                 onNext = playback::skipNext,
@@ -377,6 +406,7 @@ fun main() {
                                                     )
                                                     .clickable {
                                                         detailStack.clear()
+                                                        forwardStack.clear()
                                                         activeTab = tab
                                                     }
                                                     .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -537,6 +567,47 @@ fun main() {
                                                     },
                                                     onCycleSleepTimer = ::cycleSleepTimer,
                                                 )
+                                            }
+                                        }
+                                        if (detailStack.isNotEmpty() || forwardStack.isNotEmpty()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 18.dp, end = 24.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                                        .clickable(enabled = detailStack.isNotEmpty(), onClick = ::popDetail),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                                        contentDescription = "Back (⌘[)",
+                                                        tint = if (detailStack.isNotEmpty()) Color.White else DesktopColors.TextMuted.copy(alpha = 0.4f),
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DesktopColors.Surface.copy(alpha = 0.85f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                                        .clickable(enabled = forwardStack.isNotEmpty(), onClick = ::forwardDetail),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                                        contentDescription = "Forward (⌘])",
+                                                        tint = if (forwardStack.isNotEmpty()) Color.White else DesktopColors.TextMuted.copy(alpha = 0.4f),
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }

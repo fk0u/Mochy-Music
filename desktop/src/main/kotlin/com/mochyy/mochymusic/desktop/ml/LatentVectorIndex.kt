@@ -170,6 +170,15 @@ class MatrixFactorizationModel(
 
     fun userEmbedding(): FloatArray = VecMath.normalize(userVector)
 
+    fun exportUserVector(): List<Float> = userVector.toList()
+
+    fun restoreUserVector(saved: List<Float>) {
+        if (saved.size == VecMath.DIM) {
+            userVector = VecMath.normalize(saved.toFloatArray())
+            dirty = true
+        }
+    }
+
     fun itemEmbedding(trackId: String, artistKey: String): FloatArray {
         return itemVectors.getOrPut(trackId) {
             val base = VecMath.seededUnitVector("track:$trackId")

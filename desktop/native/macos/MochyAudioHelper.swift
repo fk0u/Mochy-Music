@@ -394,6 +394,7 @@ final class AudioEngine {
                 process: tapProcess
             )
 
+            #if compiler(>=6.2)
             var tap: MTAudioProcessingTap?
             let err = MTAudioProcessingTapCreate(
                 kCFAllocatorDefault,
@@ -402,6 +403,16 @@ final class AudioEngine {
                 &tap
             )
             guard err == noErr, let createdTap = tap else { return }
+            #else
+            var tap: Unmanaged<MTAudioProcessingTap>?
+            let err = MTAudioProcessingTapCreate(
+                kCFAllocatorDefault,
+                &callbacks,
+                kMTAudioProcessingTapCreationFlag_PostEffects,
+                &tap
+            )
+            guard err == noErr, let createdTap = tap?.takeRetainedValue() else { return }
+            #endif
 
             let inputParams = AVMutableAudioMixInputParameters(track: audioTrack)
             inputParams.audioTapProcessor = createdTap

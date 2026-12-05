@@ -82,4 +82,23 @@ class RecommendationEngineTest {
         assertEquals(6, ranked.size)
         assertTrue(ranked.all { it.matchPercent in 62..99 && it.badge.isNotBlank() })
     }
+
+    @Test
+    fun snapshotExportAndRestorePreservesLearnedState() {
+        val engine1 = MochyRecommendationEngine()
+        val t1 = DesktopTrack("snap_1", "Snap Track", "Artist X", null, 210)
+        engine1.onTrackPlayed(t1)
+        engine1.onPositiveFeedback(t1, 1.0f)
+        val bassFrame = List(16) { bin -> if (bin <= 3) 0.92f else 0.10f }
+        repeat(18) { engine1.onAudioSpectrumFrame(t1.id, bassFrame) }
+
+        val snapshot = engine1.exportSnapshot()
+        assertEquals(32, snapshot.mfUserVector.size)
+        assertTrue(snapshot.banditTotalPulls >= 2)
+        assertEquals("Deep Bass", snapshot.cnnProfiles[t1.id]?.sonicTag)
+
+        val engine2 = MochyRecommendationEngine()
+        engine2.restoreSnapshot(snapshot)
+        assertEquals("Deep Bass", engine2.getSonicTag(t1.id))
+    }
 }
